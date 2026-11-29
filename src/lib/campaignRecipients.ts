@@ -1,3 +1,4 @@
+import { selectInChunks } from "@/lib/inChunks";
 import { supabase } from "@/lib/supabase";
 import { BOOKABLE_MEMBER_OR_FILTER } from "@/lib/bookableMembers";
 
@@ -109,13 +110,11 @@ function isActiveCreditRow(row: {
 
 async function emailsForProfileIds(profileIds: string[]): Promise<string[]> {
   if (profileIds.length === 0) return [];
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("email")
-    .or(BOOKABLE_MEMBER_OR_FILTER)
-    .in("id", profileIds);
+  const { data, error } = await selectInChunks<{ email: string | null }>(profileIds, (chunk) =>
+    supabase.from("profiles").select("email").or(BOOKABLE_MEMBER_OR_FILTER).in("id", chunk),
+  );
   if (error) throw error;
-  return normalizeEmails((data ?? []) as { email: string | null }[]);
+  return normalizeEmails(data);
 }
 
 /** Resolve campaign recipient emails for the selected filter (no PostgREST embeds). */

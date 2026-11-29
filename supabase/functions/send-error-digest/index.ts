@@ -51,6 +51,23 @@ function time(iso: string) {
   return new Date(iso).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ });
 }
 
+/**
+ * Only real faults go in the daily email. Everyday messages (wrong password, a field left empty,
+ * a class full, a schedule clash) are the app working as it should, so they're left out.
+ * Payment failures always count.
+ */
+const EVERYDAY =
+  /incorrect email or password|invalid login credentials|enter your email|please enter|please choose|please select|already in use|is full|already booked|already have|already registered|passwords? (do not|don't) match/i;
+const FAULT =
+  /bad request|fetch|network|typeerror|referenceerror|syntaxerror|error|exception|violates|permission denied|does not exist|column|relation|schema|jwt|time(d)? ?out|non-2xx|status code|unexpected|could not|couldn't|failed|went wrong|try again|not found|unauthori[sz]ed|forbidden|invalid input|duplicate key|null value|\b5\d\d\b/i;
+
+function isFault(e: { kind?: string; message?: string }): boolean {
+  if (e.kind === "payment") return true;
+  const m = String(e.message ?? "");
+  if (EVERYDAY.test(m)) return false;
+  return FAULT.test(m);
+}
+
 async function recipient(sb: any): Promise<string> {
   const { data } = await sb.from("studio_settings").select("value").eq("key", "error_digest_email").maybeSingle();
   return String((data as any)?.value ?? "").trim() || "jeanae@oneflow.co.za";
@@ -170,13 +187,13 @@ serve(async (req) => {
   const to = new Date(`${now.ymd}T00:00:00+02:00`).toISOString();
   const { data: errors, error } = await sb
     .from("app_errors")
-    .select("created_at, message, path, activity, user_agent, profile:profile_id(first_name, last_name, email)")
+    .select("created_at, kind, message, path, activity, user_agent, profile:profile_id(first_name, last_name, email)")
     .gte("created_at", from)
     .lt("created_at", to)
     .order("created_at", { ascending: true })
     .limit(2000);
   if (error) return json({ error: error.message }, 500);
-  const list = (errors ?? []) as any[];
+  const list = ((errors ?? []) as any[]).filter(isFault);
   await sb.from("error_digest_runs").update({ errors_count: list.length }).eq("run_day", now.ymd);
   if (list.length === 0) return json({ sent: false, reason: "no errors", day: yesterday });
 
