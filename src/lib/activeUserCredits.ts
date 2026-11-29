@@ -1,3 +1,4 @@
+import { selectInChunks } from "@/lib/inChunks";
 import { supabase } from "@/lib/supabase";
 
 /** Active credits for roster / guide package pills (matches booking “usable” rules). */
@@ -40,10 +41,12 @@ export async function fetchActiveUserCreditsByProfileIds(
   const map = new Map<string, GuideCreditPillRow[]>();
   if (ids.length === 0) return map;
 
-  const { data, error } = await supabase
-    .from("user_credits")
-    .select("id, profile_id, product_name, credits_remaining, is_unlimited, expires_at")
-    .in("profile_id", ids);
+  const { data, error } = await selectInChunks<Record<string, unknown>>(ids, (chunk) =>
+    supabase
+      .from("user_credits")
+      .select("id, profile_id, product_name, credits_remaining, is_unlimited, expires_at")
+      .in("profile_id", chunk),
+  );
 
   if (error) {
     console.error("fetchActiveUserCreditsByProfileIds", error);

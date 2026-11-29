@@ -50,6 +50,7 @@ import { fetchAllMemberProfileIds, sendInAppMessagesToMembers } from "@/lib/stud
 import { getUser, supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/auth";
 import { edgeFunctionErrorMessage, isValidEmail, supabaseErrorMessage } from "@/lib/supabaseErrors";
+import { selectInChunks } from "@/lib/inChunks";
 import { normalizeProductCategoryKey } from "@/lib/productCategories";
 import { cn } from "@/lib/utils";
 
@@ -499,12 +500,14 @@ function CustomersPage() {
     if (ids.length > 0) {
       const [{ data: activityRows, error: activityErr }, { data: creditRows, error: creditsErr }] = await Promise.all([
         supabase.rpc("customer_activity"),
-        supabase
-          .from("user_credits")
-          .select(
-            "profile_id, product_name, category, credits_remaining, is_unlimited, expires_at, purchased_at, created_at, product_id, products(name, is_addon)",
-          )
-          .in("profile_id", ids),
+        selectInChunks<Record<string, unknown>>(ids, (chunk) =>
+          supabase
+            .from("user_credits")
+            .select(
+              "profile_id, product_name, category, credits_remaining, is_unlimited, expires_at, purchased_at, created_at, product_id, products(name, is_addon)",
+            )
+            .in("profile_id", chunk),
+        ),
       ]);
 
       if (creditsErr) {
