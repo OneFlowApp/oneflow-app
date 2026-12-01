@@ -160,10 +160,12 @@ insert into gmap values
   ('Tahir',  'e2ff626e-f220-4e75-877e-d9dca2bdce0b', 'Tahir Anwary'),
   ('Tam',    'ae769978-e207-440c-8f11-8e88fbd8ad5a', 'Tamryn Escalante'),
   ('Tara',   'c59f75ca-d9e9-437e-8248-5cc97a29855c', 'Tara Asher');
+-- Georgina Bennet: only if she is set up as a guide; otherwise her class shows as guide TBC.
 insert into gmap
-  select 'Georgina', id, trim(first_name || ' ' || coalesce(last_name, ''))
-  from public.profiles
-  where first_name ilike 'georgina%' and last_name ilike 'bennet%'
+  select 'Georgina', g.id, trim(p.first_name || ' ' || coalesce(p.last_name, ''))
+  from public.guides g
+  join public.profiles p on p.id = g.profile_id
+  where p.first_name ilike 'georgina%' and p.last_name ilike 'bennet%'
   limit 1;
 
 -- Class settings (type, capacity, length, description) copied from the latest regular class of each name.
