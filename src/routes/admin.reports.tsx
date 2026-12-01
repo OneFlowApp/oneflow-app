@@ -16,6 +16,7 @@ import { StatCard } from "@/components/admin/StatCard";
 import { PeriodToggle } from "@/components/admin/reports/PeriodToggle";
 import { RevenueSection } from "@/components/admin/reports/RevenueSection";
 import { AttendanceSection } from "@/components/admin/reports/AttendanceSection";
+import { MultiStudioSection } from "@/components/admin/reports/MultiStudioSection";
 import { MembersSection } from "@/components/admin/reports/MembersSection";
 import { GuidesSection } from "@/components/admin/reports/GuidesSection";
 import { ReconciliationSection } from "@/components/admin/reports/ReconciliationSection";
@@ -159,6 +160,9 @@ function ReportsPage() {
 
         {/* Section 3: Members & Retention (rebuilt — runs its own queries) */}
         <MembersSection bounds={bounds} />
+
+        {/* Everyone with an active Longkloof & Green Point pass (Seekers included), with CSV export */}
+        <MultiStudioSection />
 
         {/* Section 4: Guides / Instructors (rebuilt — runs its own queries) */}
         <GuidesSection bounds={bounds} />
