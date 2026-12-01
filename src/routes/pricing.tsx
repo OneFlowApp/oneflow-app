@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { getUser, supabase } from "@/lib/supabase";
-import { supabaseErrorMessage } from "@/lib/supabaseErrors";
+import { edgeFunctionErrorMessage, supabaseErrorMessage } from "@/lib/supabaseErrors";
 import {
   maxPackFlowPointsRedemption,
   parseFlowPointsConversionRate,
@@ -225,6 +225,17 @@ function PricingPage() {
   const [promoStatus, setPromoStatus] = useState<
     { kind: "idle" } | { kind: "valid"; label: string } | { kind: "invalid"; message: string }
   >({ kind: "idle" });
+  // Corporate codes: verify a work email before the code applies.
+  const [promoVerify, setPromoVerify] = useState<{
+    code: string;
+    domains: string[];
+    step: "email" | "otp";
+    email: string;
+    otp: string;
+    busy: boolean;
+    error: string;
+    apply: () => void;
+  } | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const [flowPointsState, setFlowPointsState] = useState<"loading" | "guest" | number>("loading");
   const [conversionRate, setConversionRate] = useState(10);
@@ -864,11 +875,13 @@ function PricingPage() {
                   const { data: promo } = await supabase
                     .from("promotions")
                     .select(
-                      "code, discount_type, discount_value, applies_to, applies_section_ids, applies_class_types, applies_product_ids, max_uses, uses_count, valid_from, valid_until, is_active",
+                      "id, code, discount_type, discount_value, applies_to, applies_section_ids, applies_class_types, applies_product_ids, max_uses, uses_count, valid_from, valid_until, is_active, verify_email_domains",
                     )
                     .eq("code", code)
                     .maybeSingle();
                   const p = promo as {
+                    id: string;
+                    verify_email_domains?: string[] | null;
                     code: string;
                     discount_type: string;
                     discount_value: number;
@@ -911,17 +924,44 @@ function PricingPage() {
                     p.discount_type === "percentage"
                       ? `${p.discount_value}% off`
                       : `R${Number(p.discount_value).toLocaleString("en-ZA")} off`;
-                  setPromoCode(code);
-                  setPromoDetails({
-                    discount_type: p.discount_type,
-                    discount_value: Number(p.discount_value) || 0,
-                    applies_to: p.applies_to,
-                    applies_section_ids: (p as PromoScope).applies_section_ids ?? [],
-                    applies_class_types: (p as PromoScope).applies_class_types ?? [],
-                    applies_product_ids: (p as PromoScope).applies_product_ids ?? [],
-                  });
-                  setPromoStatus({ kind: "valid", label });
-                  toast.success(`Code applied — ${label}`);
+                  const applyPromo = () => {
+                    setPromoVerify(null);
+                    setPromoCode(code);
+                    setPromoDetails({
+                      discount_type: p.discount_type,
+                      discount_value: Number(p.discount_value) || 0,
+                      applies_to: p.applies_to,
+                      applies_section_ids: (p as PromoScope).applies_section_ids ?? [],
+                      applies_class_types: (p as PromoScope).applies_class_types ?? [],
+                      applies_product_ids: (p as PromoScope).applies_product_ids ?? [],
+                    });
+                    setPromoStatus({ kind: "valid", label });
+                    toast.success(`Code applied — ${label}`);
+                  };
+                  const domains = (p.verify_email_domains ?? []).filter(Boolean);
+                  if (domains.length > 0) {
+                    const u = await getUser();
+                    if (!u) {
+                      setPromoCode("");
+                      setPromoDetails(null);
+                      setPromoStatus({ kind: "invalid", message: "Please sign in to use this code." });
+                      return;
+                    }
+                    const { data: v } = await supabase
+                      .from("promo_verifications")
+                      .select("profile_id")
+                      .eq("promotion_id", p.id)
+                      .eq("profile_id", u.id)
+                      .maybeSingle();
+                    if (!v) {
+                      setPromoCode("");
+                      setPromoDetails(null);
+                      setPromoStatus({ kind: "idle" });
+                      setPromoVerify({ code, domains, step: "email", email: "", otp: "", busy: false, error: "", apply: applyPromo });
+                      return;
+                    }
+                  }
+                  applyPromo();
                 }}
                 className="shrink-0 rounded-lg bg-[#a3b693] px-4 py-2 text-sm font-semibold text-white hover:opacity-95"
               >
@@ -935,6 +975,87 @@ function PricingPage() {
             )}
             {promoStatus.kind === "invalid" && (
               <p className="mt-1.5 text-xs font-medium text-destructive">{promoStatus.message}</p>
+            )}
+            {promoVerify && (
+              <div className="mt-3 space-y-2 rounded-xl border border-border bg-background p-3">
+                <p className="text-sm font-semibold">Verify your work email</p>
+                <p className="text-xs text-muted-foreground">
+                  {promoVerify.code} is for {promoVerify.domains.map((d) => `@${d}`).join(" or ")} staff.{" "}
+                  {promoVerify.step === "email"
+                    ? "Enter your work email and we'll send you a 6-digit code."
+                    : `We sent a code to ${promoVerify.email}. Enter it below.`}
+                </p>
+                {promoVerify.step === "email" ? (
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    value={promoVerify.email}
+                    onChange={(e) => setPromoVerify({ ...promoVerify, email: e.target.value, error: "" })}
+                    placeholder={`name@${promoVerify.domains[0]}`}
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-[#a3b693]"
+                  />
+                ) : (
+                  <input
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={promoVerify.otp}
+                    onChange={(e) =>
+                      setPromoVerify({ ...promoVerify, otp: e.target.value.replace(/\D/g, ""), error: "" })
+                    }
+                    placeholder="123456"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-lg tracking-[0.3em] outline-none focus:border-[#a3b693]"
+                  />
+                )}
+                {promoVerify.error && <p className="text-xs font-medium text-destructive">{promoVerify.error}</p>}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={promoVerify.busy}
+                    onClick={async () => {
+                      const v = promoVerify;
+                      setPromoVerify({ ...v, busy: true, error: "" });
+                      const body =
+                        v.step === "email"
+                          ? { action: "send", code: v.code, email: v.email }
+                          : { action: "confirm", code: v.code, otp: v.otp };
+                      const { data, error } = await supabase.functions.invoke("promo-verify", { body });
+                      const d = (data ?? {}) as { sent?: boolean; verified?: boolean; email?: string };
+                      if (error || (!d.sent && !d.verified)) {
+                        const msg = await edgeFunctionErrorMessage(error, data, "Please try again");
+                        setPromoVerify({ ...v, busy: false, error: msg });
+                        return;
+                      }
+                      if (d.verified) {
+                        toast.success("Work email verified");
+                        v.apply();
+                        return;
+                      }
+                      setPromoVerify({ ...v, busy: false, step: "otp", email: d.email ?? v.email, otp: "" });
+                    }}
+                    className="rounded-lg bg-[#a3b693] px-4 py-2 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                  >
+                    {promoVerify.busy ? "Please wait…" : promoVerify.step === "email" ? "Send code" : "Verify"}
+                  </button>
+                  {promoVerify.step === "otp" && (
+                    <button
+                      type="button"
+                      onClick={() => setPromoVerify({ ...promoVerify, step: "email", otp: "", error: "" })}
+                      className="text-xs text-muted-foreground underline"
+                    >
+                      Change email or resend
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPromoVerify(null)}
+                    className="ml-auto text-xs text-muted-foreground underline"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
             )}
           </div>
 

@@ -96,6 +96,7 @@ type PromoRow = {
   applies_class_types?: string[] | null;
   applies_product_ids?: string[] | null;
   max_uses: number | null;
+  verify_email_domains?: string[] | null;
   uses_count: number;
   valid_from: string | null;
   valid_until: string | null;
@@ -212,6 +213,7 @@ function PromotionsPage() {
     })();
   }, []);
   const [maxUses, setMaxUses] = useState("");
+  const [emailDomains, setEmailDomains] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
   const [isActive, setIsActive] = useState(true);
@@ -221,7 +223,7 @@ function PromotionsPage() {
     const { data, error } = await supabase
       .from("promotions")
       .select(
-        "id, code, name, description, discount_type, discount_value, applies_to, applies_section_ids, applies_class_types, applies_product_ids, max_uses, uses_count, valid_from, valid_until, is_active, created_at",
+        "id, code, name, description, discount_type, discount_value, applies_to, applies_section_ids, applies_class_types, applies_product_ids, max_uses, verify_email_domains, uses_count, valid_from, valid_until, is_active, created_at",
       )
       .order("created_at", { ascending: false })
       .limit(500);
@@ -281,6 +283,7 @@ function PromotionsPage() {
     setClassTypes([]);
     setProductIds([]);
     setMaxUses("");
+    setEmailDomains("");
     setValidFrom("");
     setValidUntil("");
     setIsActive(true);
@@ -304,6 +307,7 @@ function PromotionsPage() {
     setClassTypes(p.applies_class_types ?? []);
     setProductIds(p.applies_product_ids ?? []);
     setMaxUses(p.max_uses == null ? "" : String(p.max_uses));
+    setEmailDomains((p.verify_email_domains ?? []).join(", "));
     setValidFrom(p.valid_from ? new Date(p.valid_from).toISOString().slice(0, 10) : "");
     setValidUntil(p.valid_until ? new Date(p.valid_until).toISOString().slice(0, 10) : "");
     setIsActive(p.is_active);
@@ -342,6 +346,19 @@ function PromotionsPage() {
       toast.error("Choose at least one section, class type or product");
       return;
     }
+    // Corporate codes: "vetsak.com, @vetsak.co.za" -> ["vetsak.com", "vetsak.co.za"]
+    const domains = [
+      ...new Set(
+        emailDomains
+          .split(/[\s,;]+/)
+          .map((d) => d.trim().toLowerCase().replace(/^.*@/, ""))
+          .filter(Boolean),
+      ),
+    ];
+    if (domains.some((d) => !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d))) {
+      toast.error("Work email domains should look like vetsak.com");
+      return;
+    }
     setSaving(true);
     const user = await getUser();
 
@@ -358,6 +375,7 @@ function PromotionsPage() {
       applies_class_types: appliesTo === "custom" ? classTypes : [],
       applies_product_ids: appliesTo === "custom" ? productIds : [],
       max_uses: mu,
+      verify_email_domains: domains,
       valid_from: vf,
       valid_until: vu,
       is_active: isActive,
@@ -682,6 +700,20 @@ function PromotionsPage() {
                   />
                 </div>
               ) : null}
+            </div>
+
+            <div className="grid gap-1.5">
+              <Label htmlFor="promo-domains">Work email verification (corporate codes)</Label>
+              <Input
+                id="promo-domains"
+                placeholder="e.g. vetsak.com"
+                value={emailDomains}
+                onChange={(e) => setEmailDomains(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Leave blank for a normal code. Add the company's email domain and members must verify a work email at
+                that domain with a code sent to it before the discount applies. Separate more than one with commas.
+              </p>
             </div>
 
             <div className="grid gap-1.5">
