@@ -713,7 +713,7 @@ serve(async (req) => {
     const { data: promo } = await supabase
       .from("promotions")
       .select(
-        "id, code, discount_type, discount_value, applies_to, applies_section_ids, applies_class_types, applies_product_ids, max_uses, uses_count, valid_from, valid_until, is_active",
+        "id, code, discount_type, discount_value, applies_to, applies_section_ids, applies_class_types, applies_product_ids, max_uses, uses_count, valid_from, valid_until, is_active, verify_email_domains",
       )
       .eq("code", rawPromoCode)
       .maybeSingle();
@@ -732,8 +732,30 @@ serve(async (req) => {
           valid_from: string | null;
           valid_until: string | null;
           is_active: boolean;
+          verify_email_domains?: string[] | null;
         }
       | null;
+    // Corporate codes: only for members who verified a work email at the company's domain. Not on gifts.
+    if (p && p.is_active && (p.verify_email_domains ?? []).length > 0) {
+      const { data: verified } = isGift
+        ? { data: null }
+        : await supabase
+            .from("promo_verifications")
+            .select("profile_id")
+            .eq("promotion_id", p.id)
+            .eq("profile_id", String(profile_id))
+            .maybeSingle();
+      if (!verified) {
+        return new Response(
+          JSON.stringify({
+            error: isGift
+              ? `${p.code} can't be used on a gift.`
+              : `Please verify your work email to use ${p.code}. Tap Apply on the code again.`,
+          }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+    }
     if (p && p.is_active) {
       const now = Date.now();
       const validFrom = p.valid_from ? new Date(p.valid_from).getTime() : null;
