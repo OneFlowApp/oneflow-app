@@ -24,6 +24,7 @@ import {
 import { downloadReportCsv } from "@/lib/reportsCsv";
 import { jhbDateKey, type PeriodBounds } from "@/lib/reportsPeriod";
 import { formatStudioDateTime } from "@/lib/timezone";
+import { isRecordedYocoPayment } from "@/lib/yocoDisplay";
 import { yocoCheckoutId, yocoReferenceId } from "@/lib/yocoDisplay";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +52,10 @@ type UserCreditRow = {
   refunded_at: string | null;
   product_name: string | null;
   yoco_payment_id: string | null;
+  profile_id: string | null;
+  product_id: string | null;
+  created_at: string | null;
+  amount_paid_zar: number | null;
   products?:
     | { name: string | null; price_zar: number | null; category: string | null; credit_count: number | null }
     | { name: string | null; price_zar: number | null; category: string | null; credit_count: number | null }[]
@@ -157,7 +162,7 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
         supabase
           .from("user_credits")
           .select(
-            "id, category, credits_total, purchased_at, refunded_at, product_name, yoco_payment_id, products ( name, price_zar, category, credit_count ), profile:profile_id ( first_name, last_name )",
+            "id, category, credits_total, purchased_at, refunded_at, product_name, yoco_payment_id, profile_id, product_id, created_at, amount_paid_zar, products ( name, price_zar, category, credit_count ), profile:profile_id ( first_name, last_name )",
           )
           .gte("purchased_at", startUtcIso)
           .lte("purchased_at", endUtcIso)
@@ -190,12 +195,46 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
       const firstErr =
         purchasesRes.error ?? offlineRes.error ?? liabilityRes.error ?? null;
 
-      const purchases = (purchasesRes.data ?? []) as UserCreditRow[];
+      // One sale per purchase, counted at what was actually paid (same rules as Transactions):
+      //   * a pack can be several credit rows (The Seeker, Access to: Longkloof & Green Point, add-ons):
+      //     they share one Yoco payment and are one sale, not two or three;
+      //   * online: the amount Yoco took (after promos and Flow Points), else the list price;
+      //   * paid at a desk: the amount recorded; comps and staff-assigned passes: not revenue.
+      const purchases: (UserCreditRow & { amount: number })[] = [];
+      {
+        const groups = new Map<string, UserCreditRow & { amount: number }>();
+        for (const row of (purchasesRes.data ?? []) as UserCreditRow[]) {
+          const yoco = row.yoco_payment_id ?? null;
+          const online = isRecordedYocoPayment(yoco);
+          const desk = yoco === "manual_green_point" || yoco === "manual_studio";
+          if (!online && !desk) continue; // comp / assigned
+          const paid = Number(row.amount_paid_zar ?? 0) || 0;
+          const key = online
+            ? `yoco|${yoco}`
+            : [row.profile_id, row.product_id ?? row.product_name, yoco, String(row.created_at ?? "").slice(0, 16)].join("|");
+          const existing = groups.get(key);
+          if (existing) {
+            if (online) existing.amount = Math.max(existing.amount, paid);
+            else existing.amount += paid;
+            continue;
+          }
+          const list = Number(pickOne(row.products)?.price_zar ?? 0) || 0;
+          groups.set(key, { ...row, amount: online ? paid || list : paid });
+        }
+        for (const g of groups.values()) {
+          // Online with no recorded amount on any part: fall back to the list price.
+          if (isRecordedYocoPayment(g.yoco_payment_id) && g.amount <= 0) {
+            g.amount = Number(pickOne(g.products)?.price_zar ?? 0) || 0;
+          }
+          purchases.push(g);
+        }
+      }
       const offlineRows = (offlineRes.data ?? []) as OfflineRow[];
       const liabilityRows = (liabilityRes.data ?? []) as LiabilityRow[];
 
       // --- Online revenue + by-category + top-products ---
       let onlineRevenue = 0;
+      let deskPassRevenue = 0; // passes paid for at a studio desk
       const byCategoryMap = new Map<string, number>();
       for (const g of PRODUCT_DISPLAY_GROUPS) byCategoryMap.set(g.label, 0);
 
@@ -204,15 +243,17 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
 
       for (const row of purchases) {
         const prod = pickOne(row.products);
-        const price = Number(prod?.price_zar ?? 0) || 0;
-        onlineRevenue += price;
+        const price = row.amount;
+        const isOnline = isRecordedYocoPayment(row.yoco_payment_id);
+        if (isOnline) onlineRevenue += price;
+        else deskPassRevenue += price;
 
         const profile = pickOne(row.profile);
         const buyerName =
           [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim() || "—";
         const productName =
           (row.product_name ?? "").trim() || (prod?.name ?? "Unknown product").trim();
-        if (row.purchased_at) {
+        if (row.purchased_at && isOnline) {
           onlinePurchases.push({
             id: row.id,
             purchasedAt: row.purchased_at,
@@ -233,8 +274,8 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
         productAgg.set(name, entry);
       }
 
-      // --- Offline revenue ---
-      let offlineRevenue = 0;
+      // --- Offline revenue (desk POS + passes paid at a desk) ---
+      let offlineRevenue = deskPassRevenue;
       const offlineByCategory = new Map<string, number>();
       for (const row of offlineRows) {
         const amt = Number(row.amount_zar) || 0;
@@ -255,8 +296,7 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
         if (!ts) continue;
         const k = jhbDateKey(ts);
         if (dayMap.has(k)) {
-          const prod = pickOne(row.products);
-          dayMap.set(k, (dayMap.get(k) ?? 0) + (Number(prod?.price_zar ?? 0) || 0));
+          dayMap.set(k, (dayMap.get(k) ?? 0) + row.amount);
         }
       }
       for (const row of offlineRows) {
@@ -421,7 +461,7 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
             <p className="tabular-nums">{formatRand(state.onlineRevenue)}</p>
           </div>
           <div className="rounded-xl border border-border bg-card px-3 py-2">
-            <p className="font-semibold text-foreground">Offline POS</p>
+            <p className="font-semibold text-foreground">In studio (desk)</p>
             <p className="tabular-nums">{formatRand(state.offlineRevenue)}</p>
           </div>
         </div>
