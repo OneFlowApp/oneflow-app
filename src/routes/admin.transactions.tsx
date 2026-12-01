@@ -209,6 +209,9 @@ function TransactionsPage() {
 
     // One line per purchase: the parts of a multi-part pack (e.g. The Seeker) share one sale.
     const groups = new Map<string, TxRow>();
+    // Online sales show what Yoco actually took (after promo codes and Flow Points), recorded on the
+    // pack's main part. List price only when no amount was recorded (older sales).
+    const yocoPaid = new Map<string, number>();
     for (const raw of (data ?? []) as Record<string, unknown>[]) {
       const profile = (Array.isArray(raw.profile) ? raw.profile[0] : raw.profile) as
         | { first_name?: string; last_name?: string }
@@ -229,6 +232,7 @@ function TransactionsPage() {
         paidWhere === "online" ? yoco : `${yoco}|${date}|${String(raw.created_at ?? "").slice(0, 16)}`,
       ].join("|");
       const paid = Number(raw.amount_paid_zar ?? 0) || 0;
+      if (paidWhere === "online" && paid > 0) yocoPaid.set(key, Math.max(yocoPaid.get(key) ?? 0, paid));
       const existing = groups.get(key);
       if (existing) {
         existing.creditIds.push(String(raw.id));
@@ -258,6 +262,11 @@ function TransactionsPage() {
         paidWhere,
         note: (raw.payment_note as string | null) ?? null,
       });
+    }
+
+    for (const [key, paid] of yocoPaid) {
+      const g = groups.get(key);
+      if (g) g.amount = paid;
     }
 
     // Upgrades to Access to: Longkloof & Green Point done in the dashboard.
