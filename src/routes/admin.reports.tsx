@@ -16,6 +16,9 @@ import { StatCard } from "@/components/admin/StatCard";
 import { PeriodToggle } from "@/components/admin/reports/PeriodToggle";
 import { RevenueSection } from "@/components/admin/reports/RevenueSection";
 import { AttendanceSection } from "@/components/admin/reports/AttendanceSection";
+import { ReportAssistant } from "@/components/admin/reports/ReportAssistant";
+import { useAuth } from "@/contexts/auth";
+import { hasRole } from "@/lib/roleAccess";
 import { MultiStudioSection } from "@/components/admin/reports/MultiStudioSection";
 import { MembersSection } from "@/components/admin/reports/MembersSection";
 import { GuidesSection } from "@/components/admin/reports/GuidesSection";
@@ -56,6 +59,8 @@ const EMPTY_LEGACY: LegacyState = {
 };
 
 function ReportsPage() {
+  const { profile } = useAuth();
+  const isDirector = hasRole(profile, "director");
   const [mode, setMode] = useState<PeriodMode>("weekly");
   const today = useMemo(() => todayDateKey(STUDIO_TIMEZONE), []);
   const [customFrom, setCustomFrom] = useState(today);
@@ -152,6 +157,9 @@ function ReportsPage() {
       />
 
       <div className="space-y-10">
+        {/* Quick questions answered from live data (directors only) */}
+        {isDirector && <ReportAssistant />}
+
         {/* Section 1: Revenue & Sales (rebuilt — runs its own queries) */}
         <RevenueSection bounds={bounds} />
 

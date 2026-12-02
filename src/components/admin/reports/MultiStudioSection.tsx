@@ -42,10 +42,15 @@ export function MultiStudioSection() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      // Guides are left out: their both-studio access is a staff perk, not a member pass.
+      const { data: guideRows } = await supabase.from("guides").select("profile_id");
+      const guideIds = new Set(
+        ((guideRows ?? []) as { profile_id: string | null }[]).map((g) => g.profile_id).filter(Boolean) as string[],
+      );
       const { data, error: err } = await supabase
         .from("user_credits")
         .select(
-          "id, product_name, access_scope, upgraded_at, is_unlimited, credits_remaining, purchased_at, expires_at, refunded_at, yoco_payment_id, products ( name ), profile:profile_id ( first_name, last_name, email, phone )",
+          "id, profile_id, product_name, access_scope, upgraded_at, is_unlimited, credits_remaining, purchased_at, expires_at, refunded_at, yoco_payment_id, products ( name ), profile:profile_id ( first_name, last_name, email, phone )",
         )
         .is("refunded_at", null)
         .or("access_scope.eq.open_access,upgraded_at.not.is.null,product_name.ilike.*seeker*")
@@ -60,6 +65,7 @@ export function MultiStudioSection() {
       const now = Date.now();
       const out: Row[] = [];
       for (const r of (data ?? []) as Record<string, any>[]) {
+        if (r.profile_id && guideIds.has(String(r.profile_id))) continue;
         if (r.expires_at && Date.parse(r.expires_at) <= now) continue;
         if (!r.is_unlimited && !(Number(r.credits_remaining) > 0)) continue;
         const prod = Array.isArray(r.products) ? r.products[0] : r.products;
@@ -124,7 +130,7 @@ export function MultiStudioSection() {
         </Button>
       </div>
       <p className="mb-3 text-xs text-muted-foreground">
-        Everyone with an active pass for both studios right now, The Seeker included. Not affected by the period above.
+        Everyone with an active pass for both studios right now, The Seeker included. Guides are left out. Not affected by the period above.
       </p>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
