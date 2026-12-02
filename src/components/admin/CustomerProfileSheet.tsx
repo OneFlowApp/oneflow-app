@@ -310,7 +310,7 @@ export function CustomerProfileSheet({
           paid_where,
           late_cancel,
           created_at,
-          classes ( name, starts_at )
+          classes ( name, starts_at, guide_name )
         `,
         )
         .eq("profile_id", customerId)
@@ -1303,7 +1303,14 @@ export function CustomerProfileSheet({
                           const timeStr = starts ? formatStudioTime12Upper(starts) : "—";
                           return (
                             <tr key={b.id} className="border-t border-border">
-                              <td className="px-3 py-2 font-medium">{cls?.name ?? "—"}</td>
+                              <td className="px-3 py-2 font-medium">
+                                {cls?.name ?? "—"}
+                                {(cls as { guide_name?: string | null } | null)?.guide_name ? (
+                                  <span className="block text-xs font-normal text-muted-foreground">
+                                    with {(cls as { guide_name?: string | null }).guide_name}
+                                  </span>
+                                ) : null}
+                              </td>
                               <td className="px-3 py-2 text-muted-foreground">
                                 {dateStr}
                                 <span className="block text-xs">{timeStr}</span>
