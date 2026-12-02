@@ -14,7 +14,11 @@ type FeeRow = {
   blocks_booking: boolean;
   due_by: string | null;
   created_at: string;
+  booking?: FeeBooking | FeeBooking[] | null;
 };
+
+type FeeClass = { name: string | null; starts_at: string | null; guide_name: string | null };
+type FeeBooking = { cancelled_at: string | null; cls: FeeClass | FeeClass[] | null };
 
 const STATUS_LABEL: Record<FeeRow["status"], string> = {
   unpaid: "Unpaid",
@@ -33,7 +37,7 @@ export function MemberFeesSection({ profileId, canWaive }: { profileId: string; 
     setLoading(true);
     const { data, error } = await supabase
       .from("member_fees")
-      .select("id, kind, amount_zar, status, credit_held, blocks_booking, due_by, created_at")
+      .select("id, kind, amount_zar, status, credit_held, blocks_booking, due_by, created_at, booking:booking_id(cancelled_at, cls:class_id(name, starts_at, guide_name))")
       .eq("profile_id", profileId)
       .order("created_at", { ascending: false })
       .limit(20);
@@ -80,8 +84,31 @@ export function MemberFeesSection({ profileId, canWaive }: { profileId: string; 
                 <p className="font-medium">
                   {f.kind === "no_show" ? "No-show" : "Late cancellation"} · R{Math.round(Number(f.amount_zar))}
                 </p>
+                {(() => {
+                  const bk = Array.isArray(f.booking) ? f.booking[0] : f.booking;
+                  const c = bk ? (Array.isArray(bk.cls) ? bk.cls[0] : bk.cls) : null;
+                  if (!c) return <p className="text-xs text-muted-foreground">Class not recorded</p>;
+                  const fmt = (iso: string) =>
+                    new Date(iso).toLocaleString("en-ZA", {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: false,
+                      timeZone: "Africa/Johannesburg",
+                    });
+                  return (
+                    <p className="text-xs text-foreground">
+                      {c.name ?? "Class"}
+                      {c.starts_at ? ` · ${fmt(c.starts_at)}` : ""}
+                      {c.guide_name ? ` · with ${c.guide_name}` : ""}
+                      {f.kind === "late_cancel" && bk?.cancelled_at ? ` · cancelled ${fmt(bk.cancelled_at)}` : ""}
+                    </p>
+                  );
+                })()}
                 <p className="text-xs text-muted-foreground">
-                  {new Date(f.created_at).toLocaleDateString("en-ZA")} · {STATUS_LABEL[f.status]}
+                  Charged {new Date(f.created_at).toLocaleDateString("en-ZA")} · {STATUS_LABEL[f.status]}
                   {f.status === "unpaid" && f.blocks_booking ? " · booking blocked" : ""}
                   {f.status === "unpaid" && f.credit_held ? " · credit held" : ""}
                 </p>

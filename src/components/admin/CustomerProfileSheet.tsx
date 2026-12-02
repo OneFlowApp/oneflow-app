@@ -308,6 +308,7 @@ export function CustomerProfileSheet({
           payment_method,
           unpaid,
           paid_where,
+          late_cancel,
           created_at,
           classes ( name, starts_at )
         `,
@@ -1098,6 +1099,8 @@ export function CustomerProfileSheet({
                 </div>
               </section>
 
+              <MemberFeesSection profileId={profile.id} canWaive={canManage} />
+
               <section className="border-t border-border pt-6">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-display text-lg font-semibold">Credits &amp; packages</h4>
@@ -1192,8 +1195,6 @@ export function CustomerProfileSheet({
                   className="h-[420px]"
                 />
               </section>
-
-              <MemberFeesSection profileId={profile.id} canWaive={canManage} />
 
               <ContinuousFlowSection
                 profileId={profile.id}
@@ -1318,7 +1319,9 @@ export function CustomerProfileSheet({
                                     b.status === "no-show" && "bg-amber-500/15 text-amber-800",
                                   )}
                                 >
-                                  {b.status}
+                                  {b.status === "cancelled" && (b as { late_cancel?: boolean | null }).late_cancel
+                                    ? "late cancel"
+                                    : b.status}
                                 </span>
                               </td>
                               <td className="max-w-[140px] px-3 py-2 text-muted-foreground">
