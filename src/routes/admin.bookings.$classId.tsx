@@ -176,14 +176,54 @@ function BookingClassDetailPage() {
   };
   /** Push to Wellzone: book them into the next Wellzone session with space. */
   const [wzTarget, setWzTarget] = useState<BookingRow | null>(null);
-  const [wzMode, setWzMode] = useState<"part_of_class" | "package" | "unpaid">("package");
+  const [wzMode, setWzMode] = useState<"part_of_class" | "package" | "unpaid" | "load">("unpaid");
   const [wzSaving, setWzSaving] = useState(false);
-  const pushToWellzone = async () => {
-    if (!wzTarget) return;
+  /** Their pass that covers Wellzone, if any ("From their pass" only shows when there is one). */
+  const [wzPass, setWzPass] = useState<string | null | undefined>(undefined);
+  /** After "Load pass / payment": book the Wellzone on the new pass once it's loaded. */
+  const [wzAfterLoad, setWzAfterLoad] = useState<BookingRow | null>(null);
+
+  const openWellzone = async (b: BookingRow) => {
+    setWzTarget(b);
+    setWzPass(undefined);
+    setWzMode(cls?.comp_wellzone ? "part_of_class" : "unpaid");
+    const nowIso = new Date().toISOString();
+    const { data } = await supabase
+      .from("user_credits")
+      .select("product_name, credits_remaining, is_unlimited, allowed_class_types, category, yoco_payment_id, expires_at")
+      .eq("profile_id", b.profile_id as string)
+      .is("refunded_at", null)
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`);
+    const pass = ((data ?? []) as Record<string, unknown>[]).find((c) => {
+      const types = (c.allowed_class_types as string[] | null) ?? [];
+      const left = c.is_unlimited === true || Number(c.credits_remaining ?? 0) > 0;
+      return (
+        left &&
+        c.yoco_payment_id !== "comp_wellzone" &&
+        !["mat_towel", "cafe"].includes(String(c.category ?? "")) &&
+        (types.length === 0 || types.includes("wellzone"))
+      );
+    });
+    const name = pass ? String(pass.product_name ?? "Their pass") : null;
+    setWzPass(name);
+    if (name && !cls?.comp_wellzone) setWzMode("package");
+  };
+
+  const pushToWellzone = async (target = wzTarget, mode: "part_of_class" | "package" | "unpaid" = wzMode as never) => {
+    if (!target) return;
+    if (wzMode === "load" && target === wzTarget) {
+      // Load the pass first; the Wellzone is booked on it straight after.
+      setWzAfterLoad(target);
+      setWzTarget(null);
+      if (target.profile_id) {
+        setAssignFor({ profileId: target.profile_id, displayName: target.memberFull, email: null });
+      }
+      return;
+    }
     setWzSaving(true);
     const { data, error: wzErr } = await supabase.rpc("push_to_wellzone", {
-      p_booking_id: wzTarget.id,
-      p_mode: wzMode,
+      p_booking_id: target.id,
+      p_mode: mode,
     });
     setWzSaving(false);
     if (wzErr) {
@@ -199,7 +239,7 @@ function BookingClassDetailPage() {
           timeZone: "Africa/Johannesburg",
         })
       : "";
-    toast.success(`${wzTarget.memberFull} is booked into ${r.name ?? "Wellzone"}${time ? ` at ${time}` : ""}`);
+    toast.success(`${target.memberFull} is booked into ${r.name ?? "Wellzone"}${time ? ` at ${time}` : ""}`);
     setWzTarget(null);
   };
   const [waiveLateFee, setWaiveLateFee] = useState(false);
@@ -676,8 +716,7 @@ function BookingClassDetailPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            setWzMode(cls.comp_wellzone ? "part_of_class" : "package");
-                            setWzTarget(b);
+                            void openWellzone(b);
                           }}
                           title="Book them into the next Wellzone session"
                           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[#5f7a52]/40 bg-[#5f7a52]/10 px-3 py-1.5 text-xs font-semibold text-[#3d4f36] hover:bg-[#5f7a52]/20 sm:flex-none"
@@ -871,11 +910,17 @@ function BookingClassDetailPage() {
               {wzTarget?.memberFull} goes into the next Wellzone session with space after this class. How is it paid?
             </p>
             <div className="grid gap-2">
+              {wzPass === undefined ? (
+                <p className="text-xs text-muted-foreground">Checking their passes…</p>
+              ) : null}
               {(
                 [
                   ["part_of_class", "Part of the class", "Free, included with this class"],
-                  ["package", "From their pass", "One credit off their own pass that covers Wellzone"],
+                  ...(wzPass ? ([["package", "From their pass", `One credit off ${wzPass}`]] as const) : []),
                   ["unpaid", "Not paid yet", "Red Unpaid tag; they pay later"],
+                  ...(!isGuide
+                    ? ([["load", "Load pass / payment", "They're buying a pass now: load it, then Wellzone comes off it"]] as const)
+                    : []),
                 ] as const
               ).map(([value, label, hint]) => (
                 <label
@@ -887,7 +932,7 @@ function BookingClassDetailPage() {
                     name="wz-mode"
                     className="mt-1"
                     checked={wzMode === value}
-                    onChange={() => setWzMode(value)}
+                    onChange={() => setWzMode(value as typeof wzMode)}
                   />
                   <span>
                     <span className="font-medium">{label}</span>
@@ -910,7 +955,7 @@ function BookingClassDetailPage() {
               className="rounded-full px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
               style={{ backgroundColor: SAGE }}
             >
-              {wzSaving ? "Booking…" : "Book Wellzone"}
+              {wzSaving ? "Booking…" : wzMode === "load" ? "Load pass" : "Book Wellzone"}
             </button>
           </SheetFooter>
         </SheetContent>
@@ -920,13 +965,19 @@ function BookingClassDetailPage() {
         <AssignPackageDialog
           open
           onOpenChange={(o) => {
-            if (!o) setAssignFor(null);
+            if (!o) {
+              setAssignFor(null);
+              setWzAfterLoad(null);
+            }
           }}
           target={assignFor}
           canAssign={!isGuide}
           includeAddons
           onAssigned={() => {
             setAssignFor(null);
+            const after = wzAfterLoad;
+            setWzAfterLoad(null);
+            if (after) void pushToWellzone(after, "package");
             void load();
           }}
         />
