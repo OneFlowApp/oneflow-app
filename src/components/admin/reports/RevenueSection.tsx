@@ -156,7 +156,7 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
     void (async () => {
       const nowIso = new Date().toISOString();
 
-      const [purchasesRes, offlineRes, liabilityRes] = await Promise.all([
+      const [purchasesRes, offlineRes, liabilityRes, dropInRes] = await Promise.all([
         // 1. Online revenue (user_credits) joined to products(price_zar).
         // Filters: purchased_at in window, NOT refunded.
         supabase
@@ -184,6 +184,16 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
           )
           .is("refunded_at", null)
           .or("is_unlimited.eq.true,credits_remaining.gt.0"),
+
+        // 4. Single classes paid at the Longkloof desk (walk-in / Mark as paid), in window.
+        supabase
+          .from("bookings")
+          .select("paid_amount_zar, paid_where, paid_at")
+          .gte("paid_at", startUtcIso)
+          .lte("paid_at", endUtcIso)
+          .gt("paid_amount_zar", 0)
+          .not("paid_where", "ilike", "Pass loaded%")
+          .not("paid_where", "ilike", "%waterkant%"),
       ]);
 
       if (cancelled) return;
@@ -276,6 +286,14 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
 
       // --- Offline revenue (desk POS + passes paid at a desk) ---
       let offlineRevenue = deskPassRevenue;
+      let dropInRevenue = 0;
+      for (const d of (dropInRes.data ?? []) as { paid_amount_zar: number | null }[]) {
+        dropInRevenue += Number(d.paid_amount_zar ?? 0) || 0;
+      }
+      offlineRevenue += dropInRevenue;
+      if (dropInRevenue > 0) {
+        byCategoryMap.set("Drop-in classes", (byCategoryMap.get("Drop-in classes") ?? 0) + dropInRevenue);
+      }
       const offlineByCategory = new Map<string, number>();
       for (const row of offlineRows) {
         const amt = Number(row.amount_zar) || 0;

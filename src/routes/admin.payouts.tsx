@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { IncompleteGuideDetails } from "@/components/admin/IncompleteGuideDetails";
 import { effectiveRole } from "@/lib/roleAccess";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -997,6 +998,7 @@ function PayoutsPage() {
           </TabsContent>
         ) : null}
         <TabsContent value="submitted" className="mt-0">
+          {isAdmin ? <IncompleteGuideDetails /> : null}
           <p className="mb-3 text-sm text-muted-foreground">
             Invoices guides have submitted that are waiting for approval. Pay cycle: 26th to 25th,
             due by the 27th.
