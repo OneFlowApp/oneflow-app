@@ -156,7 +156,7 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
     void (async () => {
       const nowIso = new Date().toISOString();
 
-      const [purchasesRes, offlineRes, liabilityRes, dropInRes] = await Promise.all([
+      const [purchasesRes, offlineRes, liabilityRes, dropInRes, upgradeRes] = await Promise.all([
         // 1. Online revenue (user_credits) joined to products(price_zar).
         // Filters: purchased_at in window, NOT refunded.
         supabase
@@ -164,8 +164,11 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
           .select(
             "id, category, credits_total, purchased_at, refunded_at, product_name, yoco_payment_id, profile_id, product_id, created_at, amount_paid_zar, products ( name, price_zar, category, credit_count ), profile:profile_id ( first_name, last_name )",
           )
-          .gte("purchased_at", startUtcIso)
-          .lte("purchased_at", endUtcIso)
+          // Online sales count on the day paid; desk sales on the day recorded (the pass start date
+          // can be anything), so fetch either and pick per row below.
+          .or(
+            `and(purchased_at.gte.${startUtcIso},purchased_at.lte.${endUtcIso}),and(created_at.gte.${startUtcIso},created_at.lte.${endUtcIso})`,
+          )
           .is("refunded_at", null),
 
         // 2. Offline POS revenue rows in window.
@@ -194,6 +197,14 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
           .gt("paid_amount_zar", 0)
           .not("paid_where", "ilike", "Pass loaded%")
           .not("paid_where", "ilike", "%waterkant%"),
+
+        // 5. Upgrades to both studios paid at the Longkloof desk, in window.
+        supabase
+          .from("credit_access_upgrades")
+          .select("amount_zar")
+          .eq("paid_where", "studio")
+          .gte("created_at", startUtcIso)
+          .lte("created_at", endUtcIso),
       ]);
 
       if (cancelled) return;
@@ -216,8 +227,12 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
         for (const row of (purchasesRes.data ?? []) as UserCreditRow[]) {
           const yoco = row.yoco_payment_id ?? null;
           const online = isRecordedYocoPayment(yoco);
-          const desk = yoco === "manual_green_point" || yoco === "manual_studio";
-          if (!online && !desk) continue; // comp / assigned
+          // Longkloof money only: passes paid at De Waterkant are access here, not revenue.
+          const desk = yoco === "manual_studio";
+          if (!online && !desk) continue; // comp / assigned / paid at De Waterkant
+          const when = online ? row.purchased_at : row.created_at;
+          const whenMs = when ? Date.parse(when) : NaN;
+          if (!(whenMs >= Date.parse(startUtcIso) && whenMs <= Date.parse(endUtcIso))) continue;
           const paid = Number(row.amount_paid_zar ?? 0) || 0;
           const key = online
             ? `yoco|${yoco}`
@@ -286,6 +301,14 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
 
       // --- Offline revenue (desk POS + passes paid at a desk) ---
       let offlineRevenue = deskPassRevenue;
+      let upgradeRevenue = 0;
+      for (const u of (upgradeRes.data ?? []) as { amount_zar: number | null }[]) {
+        upgradeRevenue += Number(u.amount_zar ?? 0) || 0;
+      }
+      offlineRevenue += upgradeRevenue;
+      if (upgradeRevenue > 0) {
+        byCategoryMap.set("Upgrades to both studios", (byCategoryMap.get("Upgrades to both studios") ?? 0) + upgradeRevenue);
+      }
       let dropInRevenue = 0;
       for (const d of (dropInRes.data ?? []) as { paid_amount_zar: number | null }[]) {
         dropInRevenue += Number(d.paid_amount_zar ?? 0) || 0;
@@ -310,7 +333,7 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
       const dayMap = new Map<string, number>();
       for (const k of dateKeys) dayMap.set(k, 0);
       for (const row of purchases) {
-        const ts = row.purchased_at;
+        const ts = isRecordedYocoPayment(row.yoco_payment_id) ? row.purchased_at : row.created_at;
         if (!ts) continue;
         const k = jhbDateKey(ts);
         if (dayMap.has(k)) {

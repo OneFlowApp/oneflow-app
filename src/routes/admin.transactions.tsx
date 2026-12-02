@@ -224,8 +224,12 @@ function TransactionsPage() {
       const partName = (raw.product_name as string | null)?.trim() || product?.name || "—";
       const yoco = (raw.yoco_payment_id as string | null) ?? null;
       const paidWhere = paidWhereFromId(yoco);
+      // Online: when Yoco took the money. Loaded at a desk: when it was recorded (the pass's start
+      // date can be set to anything, e.g. a Green Point purchase date or a future start).
       const date =
-        (raw.purchased_at as string | null) ?? (raw.created_at as string) ?? new Date().toISOString();
+        (paidWhere === "online" ? (raw.purchased_at as string | null) : (raw.created_at as string | null)) ??
+        (raw.purchased_at as string | null) ??
+        new Date().toISOString();
       const key = [
         raw.profile_id,
         raw.product_id ?? partName,
