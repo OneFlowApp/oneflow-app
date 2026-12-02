@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DeleteMemberSection } from "@/components/admin/DeleteMemberSection";
 import { ConversationThread } from "@/components/ConversationThread";
@@ -310,6 +311,7 @@ export function CustomerProfileSheet({
           paid_where,
           late_cancel,
           created_at,
+          class_id,
           classes ( name, starts_at, guide_name ),
           credit:credit_id ( product_name )
         `,
@@ -1305,7 +1307,19 @@ export function CustomerProfileSheet({
                           return (
                             <tr key={b.id} className="border-t border-border">
                               <td className="px-3 py-2 font-medium">
-                                {cls?.name ?? "—"}
+                                {(b as { class_id?: string | null }).class_id ? (
+                                  <Link
+                                    to="/admin/bookings/$classId"
+                                    params={{ classId: String((b as { class_id?: string }).class_id) }}
+                                    onClick={() => onOpenChange(false)}
+                                    className="underline-offset-2 hover:underline"
+                                    title="Open this class's booking list"
+                                  >
+                                    {cls?.name ?? "—"}
+                                  </Link>
+                                ) : (
+                                  (cls?.name ?? "—")
+                                )}
                                 {(cls as { guide_name?: string | null } | null)?.guide_name ? (
                                   <span className="block text-xs font-normal text-muted-foreground">
                                     with {(cls as { guide_name?: string | null }).guide_name}
