@@ -8,6 +8,8 @@ import {
   ArrowLeft,
   Check,
   CircleAlert,
+  DollarSign,
+  Star,
   Footprints,
   Smartphone,
   Undo2,
@@ -17,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { useAuth } from "@/contexts/auth";
+import { selectInChunks } from "@/lib/inChunks";
 import { supabase } from "@/lib/supabase";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
 import { formatStudioTime12Upper } from "@/lib/timezone";
@@ -140,6 +143,8 @@ function BookingClassDetailPage() {
 
   const [cls, setCls] = useState<ClassRow | null>(null);
   const [roster, setRoster] = useState<BookingRow[]>([]);
+  /** Members for whom this is their first class with us (no kept booking before this one). */
+  const [firstTimers, setFirstTimers] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [walkInOpen, setWalkInOpen] = useState(false);
@@ -440,6 +445,23 @@ function BookingClassDetailPage() {
 
       rows.sort((a, b) => a.memberFull.localeCompare(b.memberFull));
       setRoster(rows);
+
+      const classStart = (classData as { starts_at?: string } | null)?.starts_at;
+      const pids = [...new Set(rows.map((r) => r.profile_id).filter(Boolean) as string[])];
+      if (classStart && pids.length) {
+        const { data: earlier } = await selectInChunks<{ profile_id: string }>(pids, (chunk) =>
+          supabase
+            .from("bookings")
+            .select("profile_id, classes!inner(starts_at)")
+            .in("profile_id", chunk)
+            .in("status", ["confirmed", "attended"])
+            .lt("classes.starts_at", classStart),
+        );
+        const returning = new Set(earlier.map((e) => e.profile_id));
+        setFirstTimers(new Set(pids.filter((id) => !returning.has(id))));
+      } else {
+        setFirstTimers(new Set());
+      }
     } catch (e: unknown) {
       const message = supabaseErrorMessage(e, "Could not load class roster");
       toast.error(message);
@@ -656,6 +678,15 @@ function BookingClassDetailPage() {
                         ) : (
                           <span className="min-w-0 truncate">{b.memberFull}</span>
                         )}
+                        {b.profile_id && firstTimers.has(b.profile_id) && !isCancelled ? (
+                          <span
+                            title="First timer: their first class with us"
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
+                          >
+                            <Star className="h-3 w-3 fill-amber-500 text-amber-500" aria-hidden />
+                            First timer
+                          </span>
+                        ) : null}
                         {b.source === "walk_in" ? (
                           <span
                             title="Walk-in: added by the team"
@@ -685,7 +716,7 @@ function BookingClassDetailPage() {
                             title="Not paid yet. Tap to mark as paid."
                             className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white hover:bg-red-700"
                           >
-                            <CircleAlert className="h-3 w-3" aria-hidden />
+                            <DollarSign className="h-3 w-3" aria-hidden />
                             Unpaid
                           </button>
                         ) : null}
