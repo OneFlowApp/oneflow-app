@@ -40,7 +40,7 @@ export function OutstandingFeesCard() {
     if (!user) return;
     const { data, error } = await supabase
       .from("member_fees")
-      .select("id, kind, amount_zar, credit_held, blocks_booking, due_by, created_at")
+      .select("id, kind, amount_zar, credit_held, blocks_booking, due_by, created_at, booking:booking_id(cls:class_id(name, starts_at))")
       .eq("profile_id", user.id)
       .eq("status", "unpaid")
       .order("created_at", { ascending: true });
@@ -108,6 +108,30 @@ export function OutstandingFeesCard() {
           {fees.map((f) => (
             <p key={f.id} className="text-xs">
               {f.kind === "no_show" ? "No-show fee" : "Late cancellation fee"} · {formatZar(f.amount_zar)}
+              {(() => {
+                const raw = (f as { booking?: unknown }).booking as
+                  | { cls?: { name?: string; starts_at?: string } | { name?: string; starts_at?: string }[] }
+                  | { cls?: unknown }[]
+                  | null
+                  | undefined;
+                const bk = (Array.isArray(raw) ? raw[0] : raw) as
+                  | { cls?: { name?: string; starts_at?: string } | { name?: string; starts_at?: string }[] }
+                  | undefined;
+                const c = bk?.cls ? (Array.isArray(bk.cls) ? bk.cls[0] : bk.cls) : null;
+                if (!c?.name) return null;
+                const when = c.starts_at
+                  ? new Date(c.starts_at).toLocaleString("en-ZA", {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: false,
+                      timeZone: "Africa/Johannesburg",
+                    })
+                  : "";
+                return ` (${c.name}${when ? `, ${when}` : ""})`;
+              })()}
             </p>
           ))}
           {blocking ? (
