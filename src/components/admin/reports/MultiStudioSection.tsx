@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { Download, MapPin } from "lucide-react";
+import { Download, MapPin, Pencil } from "lucide-react";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { supabaseErrorMessage } from "@/lib/supabaseErrors";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/admin/StatCard";
@@ -29,7 +39,14 @@ type Row = {
   /** Upgrade to both studios bought separately, e.g. "R350 at Longkloof desk". */
   upgrade: string;
   upgradeAmount: number;
+  /** For editing. */
+  creditIds: string[];
+  online: boolean;
+  passWhere: Where;
+  upgradeWhere: Where | null;
 };
+
+type Where = "green_point" | "studio" | "none";
 
 function howAndWhere(id: string | null): { how: string; where: string; online: boolean; desk: boolean } {
   if (isRecordedYocoPayment(id)) return { how: "Online (Yoco)", where: "App / website", online: true, desk: false };
@@ -55,7 +72,11 @@ const rand = (n: number) => `R${Math.round(n).toLocaleString("en-ZA")}`;
  */
 export function MultiStudioSection() {
   const [rows, setRows] = useState<Row[] | null>(null);
+  /** Paid at De Waterkant but loaded Longkloof-only: may be missing their upgrade. */
+  const [gpOnly, setGpOnly] = useState<Row[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [editing, setEditing] = useState<{ row: Row; focusUpgrade: boolean } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,10 +90,12 @@ export function MultiStudioSection() {
       const { data, error: err } = await supabase
         .from("user_credits")
         .select(
-          "id, profile_id, product_id, product_name, access_scope, upgraded_at, is_unlimited, credits_remaining, purchased_at, created_at, expires_at, refunded_at, yoco_payment_id, amount_paid_zar, products ( name, price_zar ), profile:profile_id ( first_name, last_name, email, phone )",
+          "id, profile_id, product_id, product_name, access_scope, upgraded_at, is_unlimited, credits_remaining, purchased_at, created_at, expires_at, refunded_at, yoco_payment_id, amount_paid_zar, products ( name, price_zar, is_addon, access_scope ), profile:profile_id ( first_name, last_name, email, phone )",
         )
         .is("refunded_at", null)
-        .or("access_scope.eq.open_access,upgraded_at.not.is.null,product_name.ilike.*seeker*")
+        .or(
+          "access_scope.eq.open_access,upgraded_at.not.is.null,product_name.ilike.*seeker*,yoco_payment_id.eq.manual_green_point",
+        )
         .order("created_at", { ascending: false })
         .limit(5000);
       if (cancelled) return;
@@ -111,9 +134,16 @@ export function MultiStudioSection() {
       if (cancelled) return;
 
       const out: Row[] = [];
+      const gp: Row[] = [];
       for (const g of groups.values()) {
         const usable = g.rows.some((r) => r.is_unlimited || Number(r.credits_remaining) > 0);
         if (!usable) continue;
+        const both = g.rows.some(
+          (r) => r.access_scope === "open_access" || r.upgraded_at || /seeker/i.test(String(r.product_name ?? "")),
+        );
+        const prod0 = Array.isArray(g.rows[0].products) ? g.rows[0].products[0] : g.rows[0].products;
+        if (!both && prod0?.is_addon) continue;
+        const target = both ? out : gp;
         const first = g.rows[0];
         const prod = Array.isArray(first.products) ? first.products[0] : first.products;
         const p = Array.isArray(first.profile) ? first.profile[0] : first.profile;
@@ -127,7 +157,12 @@ export function MultiStudioSection() {
             : 0;
         const up = g.rows.map((r) => upgrades.get(String(r.id))).find(Boolean);
         const main = g.rows.find((r) => r.is_unlimited) ?? g.rows[0];
-        out.push({
+        const yid = String(first.yoco_payment_id ?? "");
+        target.push({
+          creditIds: g.rows.map((r) => String(r.id)),
+          online: pay.online,
+          passWhere: yid.startsWith("manual_green_point") ? "green_point" : yid.startsWith("manual_studio") ? "studio" : "none",
+          upgradeWhere: up ? (up.where as Where) : null,
           id: String(first.id),
           client: [p?.first_name, p?.last_name].filter(Boolean).join(" ").trim() || "—",
           email: p?.email ?? "",
@@ -145,12 +180,14 @@ export function MultiStudioSection() {
         });
       }
       out.sort((a, b) => Number(b.seeker) - Number(a.seeker) || a.client.localeCompare(b.client));
+      gp.sort((a, b) => a.client.localeCompare(b.client));
       setRows(out);
+      setGpOnly(gp);
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   const counts = useMemo(() => {
     const list = rows ?? [];
@@ -247,6 +284,7 @@ export function MultiStudioSection() {
                 <th className="px-3 py-2">Where</th>
                 <th className="px-3 py-2 text-right">Paid</th>
                 <th className="px-3 py-2">Upgrade</th>
+                <th className="px-3 py-2" />
               </tr>
             </thead>
             <tbody>
@@ -272,12 +310,199 @@ export function MultiStudioSection() {
                   <td className="px-3 py-2 text-xs">{r.where}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{r.how.startsWith("Comp") ? "—" : r.amount > 0 ? rand(r.amount) : "Not recorded"}</td>
                   <td className="px-3 py-2 text-xs">{r.upgrade}</td>
+                  <td className="px-3 py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setEditing({ row: r, focusUpgrade: false })}
+                      className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-1 text-xs hover:bg-muted"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden />
+                      Edit
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+
+      {gpOnly.length > 0 ? (
+        <div className="mt-6">
+          <h4 className="text-sm font-semibold">Paid at De Waterkant, Longkloof only ({gpOnly.length})</h4>
+          <p className="mb-2 text-xs text-muted-foreground">
+            Passes bought at De Waterkant and loaded here without the upgrade to both studios. If they should have both
+            studios, add the upgrade and they move to the list above.
+          </p>
+          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card text-sm">
+            {gpOnly.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <span>
+                  <span className="font-medium">{r.client}</span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {r.pack} · expires {r.expires ? formatStudioDateNumeric(r.expires) : "—"}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditing({ row: r, focusUpgrade: true })}
+                  className="rounded-full border border-[#5f7a52]/40 bg-[#5f7a52]/10 px-3 py-1 text-xs font-semibold text-[#3d4f36] hover:bg-[#5f7a52]/20"
+                >
+                  Add upgrade / edit
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {editing ? (
+        <PackageEditDialog
+          row={editing.row}
+          focusUpgrade={editing.focusUpgrade}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            setReloadKey((k) => k + 1);
+          }}
+        />
+      ) : null}
     </section>
+  );
+}
+
+const WHERE_OPTIONS: [Where, string][] = [
+  ["studio", "Longkloof desk"],
+  ["green_point", "De Waterkant"],
+  ["none", "No charge / comp"],
+];
+
+function WherePicker({ value, onChange }: { value: Where; onChange: (w: Where) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {WHERE_OPTIONS.map(([v, label]) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => onChange(v)}
+          className={
+            value === v
+              ? "rounded-md border-2 border-[#a3b693] bg-[#a3b693]/15 px-1 py-2 text-xs font-semibold"
+              : "rounded-md border border-border px-1 py-2 text-xs"
+          }
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Edit how a package was paid, and its upgrade to both studios. Directors and management. */
+function PackageEditDialog({
+  row,
+  focusUpgrade,
+  onClose,
+  onSaved,
+}: {
+  row: Row;
+  focusUpgrade: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [passWhere, setPassWhere] = useState<Where>(row.passWhere);
+  const [passAmount, setPassAmount] = useState(row.amount > 0 ? String(Math.round(row.amount)) : "");
+  const [hasUpgrade, setHasUpgrade] = useState(row.upgradeWhere !== null || focusUpgrade);
+  const [upgradeWhere, setUpgradeWhere] = useState<Where>(row.upgradeWhere ?? "studio");
+  const [upgradeAmount, setUpgradeAmount] = useState(
+    row.upgradeAmount > 0 ? String(Math.round(row.upgradeAmount)) : focusUpgrade ? "350" : "",
+  );
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    const pa = Number(passAmount.replace(",", ".")) || 0;
+    const ua = Number(upgradeAmount.replace(",", ".")) || 0;
+    if (hasUpgrade && upgradeWhere !== "none" && !(ua > 0)) {
+      toast.error("Enter the amount paid for the upgrade.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.rpc("edit_package_payment", {
+      p_credit_ids: row.creditIds,
+      p_pass_where: row.online ? null : passWhere,
+      p_pass_amount: pa,
+      // Unticked: remove an upgrade that was recorded; otherwise leave access as it is.
+      p_upgrade_where: hasUpgrade ? upgradeWhere : row.upgradeWhere !== null ? "remove" : null,
+      p_upgrade_amount: ua,
+    });
+    setBusy(false);
+    if (error) {
+      toast.error(supabaseErrorMessage(error, "Could not save"));
+      return;
+    }
+    toast.success(`Saved ${row.client}'s ${row.pack}`);
+    onSaved();
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {row.client} · {row.pack}
+          </DialogTitle>
+          <DialogDescription>Fix how this package was paid. Every change is logged.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-5">
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">The pass</p>
+            {row.online ? (
+              <p className="text-xs text-muted-foreground">
+                Paid online through Yoco ({rand(row.amount)}). Card payments can't be edited here.
+              </p>
+            ) : (
+              <>
+                <WherePicker value={passWhere} onChange={setPassWhere} />
+                {passWhere !== "none" ? (
+                  <Input
+                    inputMode="decimal"
+                    value={passAmount}
+                    onChange={(e) => setPassAmount(e.target.value)}
+                    placeholder="Amount paid for the pass (R), blank if not known"
+                  />
+                ) : null}
+              </>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={hasUpgrade} onChange={(e) => setHasUpgrade(e.target.checked)} />
+              Upgrade to both studios (Longkloof &amp; Green Point)
+            </label>
+            {hasUpgrade ? (
+              <>
+                <WherePicker value={upgradeWhere} onChange={setUpgradeWhere} />
+                {upgradeWhere !== "none" ? (
+                  <Input
+                    inputMode="decimal"
+                    value={upgradeAmount}
+                    onChange={(e) => setUpgradeAmount(e.target.value)}
+                    placeholder="Upgrade amount (R), e.g. 350"
+                  />
+                ) : null}
+              </>
+            ) : row.upgradeWhere !== null ? (
+              <p className="text-xs text-amber-800">Saving will remove the upgrade and both-studio access.</p>
+            ) : null}
+          </div>
+
+          <Button type="button" className="w-full" disabled={busy} onClick={() => void save()}>
+            {busy ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
