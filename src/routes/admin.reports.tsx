@@ -60,6 +60,8 @@ const EMPTY_LEGACY: LegacyState = {
   creditsExpiring30d: 0,
 };
 
+const REPORT_ASSISTANT_ON = false;
+
 function ReportsPage() {
   const { profile } = useAuth();
   const isDirector = hasRole(profile, "director");
@@ -163,7 +165,8 @@ function ReportsPage() {
 
       <div className="space-y-10">
         {/* Quick questions answered from live data (directors only) */}
-        {isDirector && <ReportAssistant />}
+        {/* Hidden until the Anthropic API key is added in Supabase; set to true to switch it on. */}
+        {REPORT_ASSISTANT_ON && isDirector && <ReportAssistant />}
 
         {/* Section 1: Revenue & Sales (rebuilt — runs its own queries) */}
         <RevenueSection bounds={bounds} />
