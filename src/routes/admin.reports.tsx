@@ -19,6 +19,8 @@ import { AttendanceSection } from "@/components/admin/reports/AttendanceSection"
 import { ReportAssistant } from "@/components/admin/reports/ReportAssistant";
 import { useAuth } from "@/contexts/auth";
 import { hasRole } from "@/lib/roleAccess";
+import { CreditsSection } from "@/components/admin/reports/CreditsSection";
+import { SectionPeriodPicker, useSectionPeriod } from "@/components/admin/reports/SectionPeriod";
 import { MultiStudioSection } from "@/components/admin/reports/MultiStudioSection";
 import { MembersSection } from "@/components/admin/reports/MembersSection";
 import { GuidesSection } from "@/components/admin/reports/GuidesSection";
@@ -66,6 +68,9 @@ function ReportsPage() {
   const [customFrom, setCustomFrom] = useState(today);
   const [customTo, setCustomTo] = useState(today);
   const [state, setState] = useState<LegacyState>(EMPTY_LEGACY);
+
+  const attendancePeriod = useSectionPeriod("month");
+  const membersPeriod = useSectionPeriod("month");
 
   const bounds: PeriodBounds = useMemo(
     () => jhbPeriodBounds(mode, { fromDateKey: customFrom, toDateKey: customTo }),
@@ -164,10 +169,16 @@ function ReportsPage() {
         <RevenueSection bounds={bounds} />
 
         {/* Section 2: Attendance & Occupancy (rebuilt — runs its own queries) */}
-        <AttendanceSection bounds={bounds} />
+        <div>
+          <SectionPeriodPicker period={attendancePeriod} title="Attendance & Occupancy period" />
+          <AttendanceSection bounds={attendancePeriod.bounds} />
+        </div>
 
         {/* Section 3: Members & Retention (rebuilt — runs its own queries) */}
-        <MembersSection bounds={bounds} />
+        <div>
+          <SectionPeriodPicker period={membersPeriod} title="Members & Retention period" />
+          <MembersSection bounds={membersPeriod.bounds} />
+        </div>
 
         {/* Everyone with an active Longkloof & Green Point pass (Seekers included), with CSV export */}
         <MultiStudioSection />
@@ -178,58 +189,8 @@ function ReportsPage() {
         {/* Section 5: Yoco Reconciliation */}
         <ReconciliationSection bounds={bounds} />
 
-        {/* Credits (legacy until rebuild approval) */}
-        <section>
-          <h3
-            className="mb-3 font-display text-sm font-bold uppercase tracking-wide"
-            style={{ color: SAGE }}
-          >
-            Credits
-          </h3>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <StatCard
-              label="Credits expiring (30 days)"
-              value={state.creditsExpiring30d.toLocaleString()}
-              icon={<CreditCard className="h-4 w-4" />}
-            />
-          </div>
-          <div
-            className={cn(
-              "mt-4 rounded-2xl border bg-card p-4 sm:p-5",
-              SAGE_BORDER,
-              "bg-[#f4f7f0]/80",
-            )}
-          >
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Credits sold vs used (period)
-            </p>
-            <p className="mb-3 text-xs text-muted-foreground">
-              Used = attended check-ins paid with a class credit for sessions in this period.
-            </p>
-            <div className="h-[200px] w-full min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={creditsCompareData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={SAGE_LIGHT} vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 12, fill: "#3d4f36" }} />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: "#3d4f36" }}
-                    allowDecimals={false}
-                    width={36}
-                  />
-                  <Tooltip
-                    formatter={(value: number) => [value.toLocaleString(), "Credits"]}
-                    contentStyle={{ borderRadius: 12, borderColor: SAGE_LIGHT }}
-                  />
-                  <Bar dataKey="value" radius={[6, 6, 0, 0]}>
-                    {creditsCompareData.map((_, index) => (
-                      <Cell key={index} fill={index === 0 ? SAGE : SAGE_DARK} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </section>
+        {/* Credits: what members hold now, and what happened in the chosen period */}
+        <CreditsSection />
       </div>
     </div>
   );

@@ -18,6 +18,7 @@ import { MemberNudgeDialog } from "@/components/admin/reports/MemberNudgeDialog"
 import type { SegmentRow } from "@/components/admin/reports/memberNudgeTypes";
 import type { NudgeKind } from "@/lib/memberNudgeTemplates";
 import { BOOKABLE_MEMBER_OR_FILTER } from "@/lib/bookableMembers";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import { supabase } from "@/lib/supabase";
 import { downloadReportCsv } from "@/lib/reportsCsv";
 import type { PeriodBounds } from "@/lib/reportsPeriod";
@@ -66,6 +67,7 @@ type SectionState = {
   activeCount: number;
   lapsedCount: number;
   churnedCount: number;
+  neverStartedCount: number;
   avgLtv: number;
   segments: { name: string; value: number; color: string }[];
   frequency: { name: string; value: number }[];
@@ -82,6 +84,7 @@ const EMPTY: SectionState = {
   activeCount: 0,
   lapsedCount: 0,
   churnedCount: 0,
+  neverStartedCount: 0,
   avgLtv: 0,
   segments: [],
   frequency: [
@@ -138,27 +141,43 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
 
       const [customersRes, creditsRes, attendanceRes, ltvRes] = await Promise.all([
         // Customers (includes staff with secondary_roles: ['customer']).
-        supabase
-          .from("profiles")
-          .select("id, first_name, last_name, email, created_at")
-          .or(BOOKABLE_MEMBER_OR_FILTER),
+        fetchAllRows<CustomerRow>((a, b) =>
+          supabase
+            .from("profiles")
+            .select("id, first_name, last_name, email, created_at")
+            .or(BOOKABLE_MEMBER_OR_FILTER)
+            .order("id")
+            .range(a, b),
+        ),
         // Active credits (refunded rows excluded).
-        supabase
-          .from("user_credits")
-          .select("profile_id, credits_remaining, is_unlimited, expires_at")
-          .is("refunded_at", null),
+        fetchAllRows<CreditRow>((a, b) =>
+          supabase
+            .from("user_credits")
+            .select("profile_id, credits_remaining, is_unlimited, expires_at")
+            .is("refunded_at", null)
+            .order("id")
+            .range(a, b),
+        ),
         // Attendance over the last 90 days drives active/lapsed/churned + frequency.
-        supabase
-          .from("bookings")
-          .select("profile_id, checked_in_at")
-          .eq("status", "attended")
-          .not("checked_in_at", "is", null)
-          .gte("checked_in_at", attendanceWindowStart),
+        fetchAllRows<AttendanceRow>((a, b) =>
+          supabase
+            .from("bookings")
+            .select("profile_id, checked_in_at")
+            .eq("status", "attended")
+            .not("checked_in_at", "is", null)
+            .gte("checked_in_at", attendanceWindowStart)
+            .order("id")
+            .range(a, b),
+        ),
         // Lifetime purchases joined to products(price_zar) for LTV.
-        supabase
-          .from("user_credits")
-          .select("profile_id, products ( price_zar )")
-          .is("refunded_at", null),
+        fetchAllRows<LtvRow>((a, b) =>
+          supabase
+            .from("user_credits")
+            .select("profile_id, products ( price_zar )")
+            .is("refunded_at", null)
+            .order("id")
+            .range(a, b),
+        ),
       ]);
 
       if (cancelled) return;
@@ -168,8 +187,9 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
       if (attendanceRes.error) console.error("members attendance", attendanceRes.error);
       if (ltvRes.error) console.error("members ltv", ltvRes.error);
 
-      const firstErr =
-        customersRes.error ?? creditsRes.error ?? attendanceRes.error ?? ltvRes.error ?? null;
+      const firstErr = (customersRes.error ?? creditsRes.error ?? attendanceRes.error ?? ltvRes.error ?? null) as
+        | { message?: string }
+        | null;
 
       const customers = (customersRes.data ?? []) as CustomerRow[];
 
@@ -216,6 +236,9 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
       let active = 0;
       let lapsed = 0;
       let churned = 0;
+      let neverStarted = 0;
+      // Anyone who has ever held a pass (bought, loaded or comp).
+      const everHadPass = new Set(((ltvRes.data ?? []) as LtvRow[]).map((r) => r.profile_id).filter(Boolean) as string[]);
       const lapsedRows: SegmentRow[] = [];
       const churnedRows: SegmentRow[] = [];
 
@@ -253,6 +276,9 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
             lastAttended: new Date(last).toISOString(),
             daysSince: Math.floor((now - last) / 86400_000),
           });
+        } else if (last === null && !everHadPass.has(c.id)) {
+          // Signed up but never had a pass or came to a class: not churned, they never started.
+          neverStarted += 1;
         } else {
           churned += 1;
           if (last !== null) {
@@ -301,6 +327,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
         activeCount: active,
         lapsedCount: lapsed,
         churnedCount: churned,
+        neverStartedCount: neverStarted,
         avgLtv,
         segments: [
           { name: "Active", value: active, color: SAGE },
@@ -315,7 +342,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
         lapsedRows,
         churnedRows,
         topLtvRows,
-        errorMsg: firstErr ? firstErr.message : null,
+        errorMsg: firstErr ? (firstErr.message ?? "Could not load") : null,
       });
     })();
 
@@ -362,9 +389,9 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {state.loading ? (
-          Array.from({ length: 5 }).map((_, i) => (
+          Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-24 rounded-2xl" />
           ))
         ) : (
@@ -389,6 +416,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
               value={state.churnedCount.toLocaleString()}
               icon={<UserX className="h-4 w-4" />}
             />
+            <StatCard label="Signed up, never started" value={state.neverStartedCount.toLocaleString()} />
             <StatCard
               label="Avg lifetime value"
               value={formatRand(state.avgLtv)}
@@ -399,9 +427,12 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
       </div>
 
       <p className="mt-3 text-xs text-muted-foreground">
-        Active = has unused credits OR attended in last 30 days. Lapsed = last attendance between 30
-        and 60 days ago. Churned = no attendance in the past 60 days. LTV = sum of pack prices the
-        member has paid for (refunded packs excluded).
+        New signups use the period above. The rest is as of today: <strong>Active</strong> = has a pass with
+        credits left, or came to a class in the last 30 days. <strong>Lapsed</strong> = last came 30–60 days ago
+        and has no pass running. <strong>Churned</strong> = had a pass or came before, but hasn't been in 60+ days
+        and has no pass running: these are members you've lost. <strong>Never started</strong> = signed up in the
+        app but never had a pass or came to a class. LTV = sum of pack prices the member has had (refunded
+        packs excluded).
       </p>
 
       {/* Distribution charts */}
