@@ -13,6 +13,7 @@ import { CalendarCheck, Download, TrendingUp, UserMinus, Users } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/admin/StatCard";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import { supabase } from "@/lib/supabase";
 import { displayClassType } from "@/types/studio";
 import { downloadReportCsv } from "@/lib/reportsCsv";
@@ -103,15 +104,19 @@ function jhbWeekdayHour(iso: string): { weekday: number; hour: number } {
 
 async function fetchAttendanceBookings(classIds: string[]): Promise<BookingRow[]> {
   if (classIds.length === 0) return [];
-  const chunk = 180;
+  const chunk = 150;
   const all: BookingRow[] = [];
   for (let i = 0; i < classIds.length; i += chunk) {
     const slice = classIds.slice(i, i + chunk);
-    const { data, error } = await supabase
-      .from("bookings")
-      .select("id, class_id, status")
-      .in("class_id", slice)
-      .in("status", ["confirmed", "attended"]);
+    const { data, error } = await fetchAllRows<BookingRow>((a, b) =>
+      supabase
+        .from("bookings")
+        .select("id, class_id, status")
+        .in("class_id", slice)
+        .in("status", ["confirmed", "attended"])
+        .order("id")
+        .range(a, b),
+    );
     if (error) {
       console.error("attendance bookings chunk", error);
       continue;
@@ -151,22 +156,26 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
     void (async () => {
       const nowMs = Date.now();
 
-      const classesRes = await supabase
-        .from("classes")
-        .select("id, name, class_type, capacity, starts_at")
-        .gte("starts_at", startUtcIso)
-        .lte("starts_at", endUtcIso)
-        .eq("is_cancelled", false);
+      const classesRes = await fetchAllRows<Record<string, unknown>>((a, b) =>
+        supabase
+          .from("classes")
+          .select("id, name, class_type, capacity, starts_at")
+          .gte("starts_at", startUtcIso)
+          .lte("starts_at", endUtcIso)
+          .eq("is_cancelled", false)
+          .order("id")
+          .range(a, b),
+      );
 
       if (cancelled) return;
 
       if (classesRes.error) {
         console.error("attendance classes", classesRes.error);
-        setState((s) => ({ ...s, loading: false, errorMsg: classesRes.error?.message ?? null }));
+        setState((s) => ({ ...s, loading: false, errorMsg: (classesRes.error as { message?: string }).message ?? "Could not load" }));
         return;
       }
 
-      const classes = (classesRes.data ?? []) as ClassRow[];
+      const classes = (classesRes.data ?? []) as unknown as ClassRow[];
       const classIds = classes.map((c) => c.id);
       const bookings = await fetchAttendanceBookings(classIds);
       if (cancelled) return;
@@ -249,17 +258,30 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
         attended: weekdayAttended[i],
       }));
 
-      // Busiest weekday = max attended.
+      // Busiest weekday = most people per day on average (a month has 4 of some weekdays and 5 of
+      // others, so totals would favour whichever day happened more often).
+      const weekdayDays: Set<string>[] = Array.from({ length: 7 }, () => new Set<string>());
+      for (const c of classes) {
+        if (Date.parse(c.starts_at) > nowMs) continue;
+        const { weekday } = jhbWeekdayHour(c.starts_at);
+        weekdayDays[weekday].add(
+          new Date(c.starts_at).toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" }),
+        );
+      }
       let bestDow = -1;
-      let bestAttended = -1;
+      let bestAvg = 0;
       for (let i = 0; i < 7; i++) {
-        if (weekdayAttended[i] > bestAttended) {
-          bestAttended = weekdayAttended[i];
+        const days = weekdayDays[i].size;
+        const avg = days > 0 ? weekdayAttended[i] / days : 0;
+        if (avg > bestAvg) {
+          bestAvg = avg;
           bestDow = i;
         }
       }
       const busiestDay =
-        bestDow >= 0 && bestAttended > 0 ? WEEKDAY_LABELS_MON0[bestDow] : null;
+        bestDow >= 0 && bestAvg > 0
+          ? `${WEEKDAY_LABELS_MON0[bestDow]} (avg ${Math.round(bestAvg)})`
+          : null;
 
       // Heatmap: [weekday][hourIdx] attended count.
       const heatmap: number[][] = Array.from({ length: 7 }, () =>
