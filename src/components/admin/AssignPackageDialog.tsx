@@ -290,6 +290,9 @@ export function AssignPackageDialog({
   const [payAmount, setPayAmount] = useState("");
   const [payRef, setPayRef] = useState("");
   const [withBothStudios, setWithBothStudios] = useState(false);
+  /** The both-studios upgrade is a separate payment from the pass itself. */
+  const [upgradeWhere, setUpgradeWhere] = useState<PayWhere>("studio");
+  const [upgradeAmount, setUpgradeAmount] = useState("");
   const [assignEndDate, setAssignEndDate] = useState("");
 
   const [customName, setCustomName] = useState("");
@@ -340,6 +343,8 @@ export function AssignPackageDialog({
     setPayAmount("");
     setPayRef("");
     setWithBothStudios(false);
+    setUpgradeWhere("studio");
+    setUpgradeAmount("");
     setCustomName("");
     setCustomCategory("yoga");
     setCustomCredits("10");
@@ -689,6 +694,13 @@ export function AssignPackageDialog({
     // The Seeker is always both studios, whatever its product setting.
     const bothStudios =
       product.access_scope === "open_access" || withBothStudios || /seeker/i.test(product.name);
+    // Upgrade ticked on a pack that isn't both-studio already: record its payment separately.
+    const recordUpgrade = withBothStudios && product.access_scope !== "open_access" && !/seeker/i.test(product.name);
+    const upgradeZar = Number(upgradeAmount.replace(",", "."));
+    if (recordUpgrade && upgradeWhere !== "none" && !(upgradeZar > 0)) {
+      toast.error("Enter the amount paid for the upgrade to both studios.");
+      return;
+    }
 
     setSubmitting(true);
     const failures: PackageAssignFailure[] = [];
@@ -797,7 +809,8 @@ export function AssignPackageDialog({
       const creditRows = [...baseCreditRows, ...extraCreditRows].map((r, i) => ({
         ...r,
         yoco_payment_id: PAY_WHERE_ID[payWhere],
-        access_scope: bothStudios ? "open_access" : "longkloof",
+        // The upgrade RPC below switches on both studios when it's paid separately.
+        access_scope: bothStudios && !recordUpgrade ? "open_access" : "longkloof",
         ...(i === 0 && payWhere !== "none"
           ? { amount_paid_zar: paidZar, payment_note: payRef.trim() || null }
           : {}),
@@ -818,6 +831,19 @@ export function AssignPackageDialog({
       }
       if (assignees.length === 1) {
         insertedForSummary = insertedRows;
+      }
+
+      // The upgrade to both studios, as its own payment (Transactions shows it on its own line).
+      if (recordUpgrade && insertedRows[0]?.id) {
+        const { error: upErr } = await supabase.rpc("upgrade_credit_access", {
+          p_credit_id: insertedRows[0].id,
+          p_paid_where: upgradeWhere,
+          p_amount_zar: upgradeWhere === "none" ? 0 : upgradeZar,
+          p_reference: payRef.trim() || null,
+        });
+        if (upErr) {
+          recordPackageAssignFailure(t, "upgrade to both studios", upErr, failures);
+        }
       }
 
       // Longkloof & Green Point loaded at the desk: tell deeds@ so Green Point can load it too.
@@ -1189,10 +1215,17 @@ export function AssignPackageDialog({
               )}
               <span className="block text-xs">
                 {payWhere === "none"
-                  ? "No payment — manual credit grant"
+                  ? "Pass: not paid (comp)"
                   : payWhere === "green_point"
-                    ? "Paid at De Waterkant (Green Point)"
-                    : "Paid at the Longkloof front desk"}
+                    ? "Pass: paid at De Waterkant (not Longkloof revenue)"
+                    : "Pass: paid at the Longkloof desk"}
+                {withBothStudios
+                  ? ` · Upgrade: ${
+                      upgradeWhere === "none"
+                        ? "no charge"
+                        : `R${upgradeAmount || "?"} at ${upgradeWhere === "green_point" ? "De Waterkant" : "the Longkloof desk"}`
+                    }`
+                  : ""}
               </span>
             </p>
           </DialogHeader>
@@ -1281,13 +1314,16 @@ export function AssignPackageDialog({
                   onEndChange={setAssignEndDate}
                 />
                 <div className="space-y-3 rounded-lg border border-border p-3">
-                  <Label>Payment</Label>
+                  <Label>Where was this pass paid for?</Label>
+                  <p className="-mt-1 text-xs text-muted-foreground">
+                    The pass gives them access. Only money taken at Longkloof counts as Longkloof revenue.
+                  </p>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {(
                       [
-                        ["none", "No payment (comp)"],
-                        ["green_point", "Paid at De Waterkant"],
-                        ["studio", "Paid at Longkloof desk"],
+                        ["none", "Not paid (comp)"],
+                        ["green_point", "At De Waterkant (Mindbody)"],
+                        ["studio", "Here, at the Longkloof desk"],
                       ] as const
                     ).map(([v, label]) => (
                       <button
@@ -1332,10 +1368,47 @@ export function AssignPackageDialog({
                       This pack includes Access to: Longkloof &amp; Green Point.
                     </p>
                   ) : (
-                    <label className="flex items-center gap-2 text-sm">
-                      <Checkbox checked={withBothStudios} onCheckedChange={(c) => setWithBothStudios(c === true)} />
-                      Includes the upgrade: Access to: Longkloof &amp; Green Point
-                    </label>
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2 text-sm">
+                        <Checkbox checked={withBothStudios} onCheckedChange={(c) => setWithBothStudios(c === true)} />
+                        Add the upgrade: Access to: Longkloof &amp; Green Point
+                      </label>
+                      {withBothStudios ? (
+                        <div className="space-y-2 rounded-md border border-dashed border-border p-2">
+                          <p className="text-xs font-medium">Upgrade paid (separate from the pass)</p>
+                          <div className="grid gap-2 sm:grid-cols-3">
+                            {(
+                              [
+                                ["studio", "Longkloof desk"],
+                                ["green_point", "De Waterkant"],
+                                ["none", "No charge"],
+                              ] as const
+                            ).map(([v, label]) => (
+                              <button
+                                key={v}
+                                type="button"
+                                onClick={() => setUpgradeWhere(v)}
+                                className={
+                                  upgradeWhere === v
+                                    ? "rounded-md border-2 border-[#a3b693] bg-[#a3b693]/15 px-2 py-1.5 text-xs font-semibold"
+                                    : "rounded-md border border-border px-2 py-1.5 text-xs"
+                                }
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                          {upgradeWhere !== "none" ? (
+                            <Input
+                              inputMode="decimal"
+                              value={upgradeAmount}
+                              onChange={(e) => setUpgradeAmount(e.target.value)}
+                              placeholder="Upgrade amount (R), e.g. 350"
+                            />
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
                   )}
                 </div>
                 {isBundleAssign && selectedProduct ? (
