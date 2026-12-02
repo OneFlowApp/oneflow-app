@@ -294,6 +294,40 @@ function TransactionsPage() {
       });
     }
 
+    // Single classes paid at a desk (walk-in "Paying for this class only" / roster Mark as paid).
+    // Not ones paid off a pass, and not R0.
+    const { data: dropInData } = await supabase
+      .from("bookings")
+      .select("id, paid_at, paid_where, paid_amount_zar, profile_id, profile:profile_id(first_name, last_name), cls:class_id(name)")
+      .not("paid_at", "is", null)
+      .gt("paid_amount_zar", 0)
+      .not("paid_where", "ilike", "Pass loaded%")
+      .order("paid_at", { ascending: false })
+      .limit(1000);
+    for (const d of (dropInData ?? []) as Record<string, unknown>[]) {
+      const profile = (Array.isArray(d.profile) ? d.profile[0] : d.profile) as
+        | { first_name?: string; last_name?: string }
+        | null;
+      const cls = (Array.isArray(d.cls) ? d.cls[0] : d.cls) as { name?: string } | null;
+      const where = String(d.paid_where ?? "");
+      groups.set(`dropin|${d.id}`, {
+        id: `dropin-${d.id}`,
+        date: String(d.paid_at),
+        memberId: (d.profile_id as string | null) ?? null,
+        memberName: [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim() || "—",
+        productId: null,
+        productName: `Drop-in: ${cls?.name ?? "class"}`,
+        amount: Number(d.paid_amount_zar ?? 0) || 0,
+        paymentMethod: "manual",
+        yocoPaymentId: null,
+        refundedAt: null,
+        refundReason: null,
+        creditIds: [],
+        paidWhere: /waterkant/i.test(where) ? "green_point" : "studio",
+        note: where || null,
+      });
+    }
+
     // Passes bought as a gift and not claimed yet (once claimed they show under the friend).
     const { data: giftData } = await supabase
       .from("pack_gifts")
