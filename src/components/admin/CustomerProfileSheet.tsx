@@ -310,7 +310,8 @@ export function CustomerProfileSheet({
           paid_where,
           late_cancel,
           created_at,
-          classes ( name, starts_at, guide_name )
+          classes ( name, starts_at, guide_name ),
+          credit:credit_id ( product_name )
         `,
         )
         .eq("profile_id", customerId)
@@ -1331,15 +1332,27 @@ export function CustomerProfileSheet({
                                     : b.status}
                                 </span>
                               </td>
-                              <td className="max-w-[140px] px-3 py-2 text-muted-foreground">
-                                <span className="block truncate">
+                              <td className="max-w-[200px] px-3 py-2 text-muted-foreground">
+                                <span className="block truncate" title="How this class was paid">
                                   {b.unpaid
                                     ? "Not paid yet"
                                     : b.paid_where?.trim() && b.payment_method !== "credit"
                                       ? b.paid_where.trim()
                                       : b.payment_method === "cash"
                                         ? "Comp (no pack)"
-                                        : (b.payment_method ?? "—").replace(/_/g, " ")}
+                                        : b.payment_method === "credit"
+                                          ? (() => {
+                                              const raw = (b as { credit?: unknown }).credit as
+                                                | { product_name?: string | null }
+                                                | { product_name?: string | null }[]
+                                                | null
+                                                | undefined;
+                                              const cr = Array.isArray(raw) ? raw[0] : raw;
+                                              return cr?.product_name?.trim() || "Pass";
+                                            })()
+                                          : b.payment_method === "free"
+                                            ? "Free class"
+                                            : (b.payment_method ?? "—").replace(/_/g, " ")}
                                 </span>
                                 <span className="block text-[11px]">
                                   Booked {formatBookedAt(b.created_at)}
