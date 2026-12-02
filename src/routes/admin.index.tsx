@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { effectiveRole } from "@/lib/roleAccess";
-import { useMemo, useState } from "react";
-import { CalendarDays, Percent, UserCheck, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { CalendarDays, Percent, Star, UserCheck, Users } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { selectInChunks } from "@/lib/inChunks";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatCard } from "@/components/admin/StatCard";
 import { ClassRosterSheet, type ClassRosterSession } from "@/components/admin/ClassRosterSheet";
@@ -28,8 +30,8 @@ type TodayClassRow = {
 function AdminDashboardSkeleton() {
   return (
     <>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        {Array.from({ length: 5 }).map((_, i) => (
           <Skeleton key={i} className="h-28 rounded-2xl" />
         ))}
       </div>
@@ -64,6 +66,45 @@ function AdminDashboard() {
   const signInsToday = data?.signInsToday ?? 0;
 
   const classCount = classes.length;
+
+  // First timers today: members in today's classes who have never kept a booking before today.
+  const [firstTimersToday, setFirstTimersToday] = useState<number | null>(null);
+  const classIdsKey = classes.map((c) => c.id).join(",");
+  useEffect(() => {
+    let cancelled = false;
+    const ids = classIdsKey ? classIdsKey.split(",") : [];
+    if (ids.length === 0) {
+      setFirstTimersToday(0);
+      return;
+    }
+    void (async () => {
+      const { data: todays } = await supabase
+        .from("bookings")
+        .select("profile_id")
+        .in("class_id", ids)
+        .in("status", ["confirmed", "attended"]);
+      const pids = [...new Set(((todays ?? []) as { profile_id: string | null }[]).map((b) => b.profile_id).filter(Boolean) as string[])];
+      if (pids.length === 0) {
+        if (!cancelled) setFirstTimersToday(0);
+        return;
+      }
+      const dayKey = new Date().toLocaleDateString("en-CA", { timeZone: TZ });
+      const dayStartIso = new Date(`${dayKey}T00:00:00+02:00`).toISOString();
+      const { data: earlier } = await selectInChunks<{ profile_id: string }>(pids, (chunk) =>
+        supabase
+          .from("bookings")
+          .select("profile_id, classes!inner(starts_at)")
+          .in("profile_id", chunk)
+          .in("status", ["confirmed", "attended"])
+          .lt("classes.starts_at", dayStartIso),
+      );
+      const returning = new Set(earlier.map((e) => e.profile_id));
+      if (!cancelled) setFirstTimersToday(pids.filter((id) => !returning.has(id)).length);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [classIdsKey]);
   const occPcts = classes
     .filter((c) => c.capacity > 0)
     .map((c) => (c.booked_count / c.capacity) * 100);
@@ -118,11 +159,16 @@ function AdminDashboard() {
               Could not load all dashboard data: {errorMsg}
             </div>
           ) : null}
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
             <StatCard
               label="Total Sign-ins Today"
               value={signInsToday.toLocaleString()}
               icon={<UserCheck className="h-4 w-4" />}
+            />
+            <StatCard
+              label="First Timers Today"
+              value={firstTimersToday === null ? "…" : firstTimersToday.toLocaleString()}
+              icon={<Star className="h-4 w-4" />}
             />
             <StatCard
               label="Classes Today"
