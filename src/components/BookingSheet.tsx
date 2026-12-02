@@ -11,6 +11,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
+import { OutstandingFeesCard } from "@/components/OutstandingFeesCard";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/auth";
 import { useBookingSheetData } from "@/lib/queries/bookingSheet";
@@ -984,6 +985,9 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
                 )}
               </div>
             ) : null}
+
+            {/* Unpaid late-cancel / no-show fee: show it here with a Pay button, so they're not stuck. */}
+            <OutstandingFeesCard />
 
             {!isComplimentaryClass && credits.length > 0 ? (
               <>
