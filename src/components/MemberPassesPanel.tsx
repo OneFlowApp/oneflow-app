@@ -151,10 +151,10 @@ export function MemberPassesPanel({ compact = false }: { compact?: boolean }) {
   const [rules, setRules] = useState<PauseRules>({ fee: 300, minWeeks: 1, maxWeeks: 4 });
   const [pausing, setPausing] = useState<Pass | null>(null);
   const [gifting, setGifting] = useState<Pass | null>(null);
-  // Team members (guides and staff) can't gift passes on: theirs are staff passes or staff-priced.
-  // Directors are the exception: one promo pass a month, worth up to R2 000 (checked by the database).
+  // Team members, directors included, can't gift their own passes. Promo passes for clients are
+  // loaded from the admin side (Customers -> Load pass, Not paid (comp)).
   const { profile } = useAuth();
-  const viewerIsStaff = isStaff(profile) && !hasRole(profile, "director");
+  const viewerIsStaff = isStaff(profile);
 
   const load = useCallback(async () => {
     const user = await getUser();
