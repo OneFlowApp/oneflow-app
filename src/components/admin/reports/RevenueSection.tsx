@@ -24,6 +24,9 @@ import {
 import { downloadReportCsv } from "@/lib/reportsCsv";
 import { jhbDateKey, type PeriodBounds } from "@/lib/reportsPeriod";
 import { formatStudioDateTime } from "@/lib/timezone";
+import { CustomerProfileSheet } from "@/components/admin/CustomerProfileSheet";
+import { useAuth } from "@/contexts/auth";
+import { effectiveRole } from "@/lib/roleAccess";
 import { isRecordedYocoPayment } from "@/lib/yocoDisplay";
 import { yocoCheckoutId, yocoReferenceId } from "@/lib/yocoDisplay";
 import { cn } from "@/lib/utils";
@@ -70,6 +73,7 @@ type OnlinePurchaseRow = {
   id: string;
   purchasedAt: string;
   buyerName: string;
+  buyerId: string | null;
   productName: string;
   amount: number;
   yocoPaymentId: string | null;
@@ -146,6 +150,8 @@ function shortDayLabel(dateKey: string): string {
 
 export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
   const [state, setState] = useState<SectionState>(EMPTY_STATE);
+  const [profileId, setProfileId] = useState<string | null>(null);
+  const { profile } = useAuth();
 
   const { startUtcIso, endUtcIso, dateKeys } = bounds;
 
@@ -283,6 +289,7 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
             id: row.id,
             purchasedAt: row.purchased_at,
             buyerName,
+            buyerId: row.profile_id ?? null,
             productName,
             amount: price,
             yocoPaymentId: row.yoco_payment_id,
@@ -657,7 +664,18 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
                         {formatStudioDateTime(p.purchasedAt, { year: "numeric" })}
                       </td>
                       <td className="max-w-[140px] px-2 py-2.5">
-                        <p className="truncate font-semibold text-foreground">{p.buyerName}</p>
+                        {p.buyerId ? (
+                          <button
+                            type="button"
+                            onClick={() => setProfileId(p.buyerId)}
+                            className="block max-w-full truncate text-left font-semibold text-foreground underline-offset-2 hover:underline"
+                            title="Open their profile"
+                          >
+                            {p.buyerName}
+                          </button>
+                        ) : (
+                          <p className="truncate font-semibold text-foreground">{p.buyerName}</p>
+                        )}
                       </td>
                       <td className="max-w-[180px] px-2 py-2.5">
                         <p className="truncate font-medium">{p.productName}</p>
@@ -755,6 +773,15 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
           </div>
         )}
       </div>
+      <CustomerProfileSheet
+        customerId={profileId}
+        open={profileId !== null}
+        onOpenChange={(o) => {
+          if (!o) setProfileId(null);
+        }}
+        viewerRole={effectiveRole(profile)}
+        variant="customer"
+      />
     </section>
   );
 }
