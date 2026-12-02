@@ -65,6 +65,7 @@ type ClassRow = {
   title_override: string | null;
   class_type: string;
   class_type_id: string | null;
+  comp_wellzone?: boolean | null;
   starts_at: string;
   ends_at: string;
   capacity: number;
@@ -173,6 +174,34 @@ function BookingClassDetailPage() {
     setPayAmount("");
     void load();
   };
+  /** Push to Wellzone: book them into the next Wellzone session with space. */
+  const [wzTarget, setWzTarget] = useState<BookingRow | null>(null);
+  const [wzMode, setWzMode] = useState<"part_of_class" | "package" | "unpaid">("package");
+  const [wzSaving, setWzSaving] = useState(false);
+  const pushToWellzone = async () => {
+    if (!wzTarget) return;
+    setWzSaving(true);
+    const { data, error: wzErr } = await supabase.rpc("push_to_wellzone", {
+      p_booking_id: wzTarget.id,
+      p_mode: wzMode,
+    });
+    setWzSaving(false);
+    if (wzErr) {
+      toast.error(supabaseErrorMessage(wzErr, "Could not book Wellzone"));
+      return;
+    }
+    const r = (data ?? {}) as { starts_at?: string; name?: string };
+    const time = r.starts_at
+      ? new Date(r.starts_at).toLocaleTimeString("en-ZA", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+          timeZone: "Africa/Johannesburg",
+        })
+      : "";
+    toast.success(`${wzTarget.memberFull} is booked into ${r.name ?? "Wellzone"}${time ? ` at ${time}` : ""}`);
+    setWzTarget(null);
+  };
   const [waiveLateFee, setWaiveLateFee] = useState(false);
   const [removing, setRemoving] = useState(false);
 
@@ -183,7 +212,7 @@ function BookingClassDetailPage() {
       const { data: classData, error: classErr } = await supabase
         .from("classes")
         .select(
-          "id, name, title_override, class_type, class_type_id, starts_at, ends_at, capacity, booked_count, location, guide_name",
+          "id, name, title_override, class_type, class_type_id, starts_at, ends_at, capacity, booked_count, location, guide_name, comp_wellzone",
         )
         .eq("id", classId)
         .maybeSingle();
@@ -639,6 +668,23 @@ function BookingClassDetailPage() {
                       {rosterStatusLabel(b.status)}
                     </span>
                     <div className="flex w-full justify-end gap-2 sm:w-auto sm:flex-none">
+                      {!isCancelled &&
+                      !isNoShow &&
+                      b.profile_id &&
+                      cls &&
+                      !["wellzone", "sauna_journey"].includes(cls.class_type) ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWzMode(cls.comp_wellzone ? "part_of_class" : "package");
+                            setWzTarget(b);
+                          }}
+                          title="Book them into the next Wellzone session"
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[#5f7a52]/40 bg-[#5f7a52]/10 px-3 py-1.5 text-xs font-semibold text-[#3d4f36] hover:bg-[#5f7a52]/20 sm:flex-none"
+                        >
+                          → Wellzone
+                        </button>
+                      ) : null}
                       {isIn ? (
                         <>
                           <button
@@ -805,6 +851,66 @@ function BookingClassDetailPage() {
               style={{ backgroundColor: SAGE }}
             >
               {paySaving ? "Saving…" : "Mark as paid"}
+            </button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={wzTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setWzTarget(null);
+        }}
+      >
+        <SheetContent side="right" className="w-full max-w-md">
+          <SheetHeader>
+            <SheetTitle>Push to Wellzone</SheetTitle>
+          </SheetHeader>
+          <div className="mt-5 space-y-4">
+            <p className="text-sm text-muted-foreground">
+              {wzTarget?.memberFull} goes into the next Wellzone session with space after this class. How is it paid?
+            </p>
+            <div className="grid gap-2">
+              {(
+                [
+                  ["part_of_class", "Part of the class", "Free, included with this class"],
+                  ["package", "From their pass", "One credit off their own pass that covers Wellzone"],
+                  ["unpaid", "Not paid yet", "Red Unpaid tag; they pay later"],
+                ] as const
+              ).map(([value, label, hint]) => (
+                <label
+                  key={value}
+                  className="flex cursor-pointer items-start gap-2 rounded-lg border border-border px-3 py-2 text-sm"
+                >
+                  <input
+                    type="radio"
+                    name="wz-mode"
+                    className="mt-1"
+                    checked={wzMode === value}
+                    onChange={() => setWzMode(value)}
+                  />
+                  <span>
+                    <span className="font-medium">{label}</span>
+                    <span className="block text-xs text-muted-foreground">{hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <SheetFooter className="mt-6 gap-2">
+            <SheetClose asChild>
+              <button type="button" className="rounded-full border border-border px-4 py-2 text-sm font-semibold">
+                Cancel
+              </button>
+            </SheetClose>
+            <button
+              type="button"
+              disabled={wzSaving}
+              onClick={() => void pushToWellzone()}
+              className="rounded-full px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              style={{ backgroundColor: SAGE }}
+            >
+              {wzSaving ? "Booking…" : "Book Wellzone"}
             </button>
           </SheetFooter>
         </SheetContent>
