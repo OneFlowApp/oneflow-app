@@ -37,11 +37,26 @@ export async function fetchRosterMemberAddonAccess(
   client: SupabaseClient,
 ): Promise<RosterMemberAddonAccess> {
   const nowMs = Date.now();
-  const { data, error } = await client
-    .from("user_credits")
-    .select(
-      "profile_id, credits_remaining, is_unlimited, expires_at, mat_access, towel_access, category",
-    );
+  // Only passes that haven't expired. Read in pages: one
+  // request returns at most 1000 rows, and with every pass ever sold the list was being cut off,
+  // so some members (often new ones, e.g. walk-ins) lost their mat and towel icons.
+  const nowIso = new Date(nowMs).toISOString();
+  const data: unknown[] = [];
+  let error: unknown = null;
+  for (let from = 0; ; from += 1000) {
+    const page = await client
+      .from("user_credits")
+      .select("profile_id, credits_remaining, is_unlimited, expires_at, mat_access, towel_access, category")
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+      .order("id")
+      .range(from, from + 999);
+    if (page.error) {
+      error = page.error;
+      break;
+    }
+    data.push(...(page.data ?? []));
+    if ((page.data ?? []).length < 1000) break;
+  }
 
   if (error) {
     console.error("fetchRosterMemberAddonAccess", error);
