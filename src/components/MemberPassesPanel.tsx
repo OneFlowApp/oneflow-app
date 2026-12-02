@@ -101,7 +101,12 @@ function groupPasses(rows: CreditRow[], nowMs: number): Pass[] {
         openAccess: r.access_scope === "open_access",
         matAndTowel: false,
         canPause: Boolean(prod?.can_pause) && !prod?.is_continuous,
-        giftable: !prod?.is_continuous && !prod?.is_staff_only,
+        // Staff passes are a perk, never giftable (also when the product isn't ticked staff-only).
+        giftable:
+          !prod?.is_continuous &&
+          !prod?.is_staff_only &&
+          (r as { category?: string | null }).category !== "staff" &&
+          !/^\s*staff\b/i.test(packName),
         pause: null,
         parts: [],
       };
@@ -146,10 +151,10 @@ export function MemberPassesPanel({ compact = false }: { compact?: boolean }) {
   const [rules, setRules] = useState<PauseRules>({ fee: 300, minWeeks: 1, maxWeeks: 4 });
   const [pausing, setPausing] = useState<Pass | null>(null);
   const [gifting, setGifting] = useState<Pass | null>(null);
-  // Team members (guides and staff) can't gift passes on: theirs are staff passes or staff-priced.
-  // Directors are the exception: one promo pass a month, worth up to R2 000 (checked by the database).
+  // Team members, directors included, can't gift their own passes. Promo passes for clients are
+  // loaded from the admin side (Customers -> Load pass, Not paid (comp)).
   const { profile } = useAuth();
-  const viewerIsStaff = isStaff(profile) && !hasRole(profile, "director");
+  const viewerIsStaff = isStaff(profile);
 
   const load = useCallback(async () => {
     const user = await getUser();
@@ -161,7 +166,7 @@ export function MemberPassesPanel({ compact = false }: { compact?: boolean }) {
       supabase
         .from("user_credits")
         .select(
-          "id, product_id, product_name, credits_remaining, credits_total, is_unlimited, expires_at, purchased_at, refunded_at, access_scope, mat_access, towel_access, product:product_id ( name, is_staff_only, can_pause, is_continuous )",
+          "id, product_id, product_name, category, credits_remaining, credits_total, is_unlimited, expires_at, purchased_at, refunded_at, access_scope, mat_access, towel_access, product:product_id ( name, is_staff_only, can_pause, is_continuous )",
         )
         .eq("profile_id", user.id),
       supabase
