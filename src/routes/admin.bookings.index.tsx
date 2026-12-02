@@ -5,8 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { STUDIO_ROOMS } from "@/lib/studioRooms";
 import {
   ChevronRight,
+  DollarSign,
   Download,
   Filter,
+  Star,
   Search,
   UserPlus,
   X,
@@ -16,6 +18,7 @@ import { PageHeader } from "@/components/admin/PageHeader";
 import { Button } from "@/components/ui/button";
 import { getUser, supabase } from "@/lib/supabase";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
+import { selectInChunks } from "@/lib/inChunks";
 import { addDays, isSameDay, startOfDay } from "@/lib/format";
 import {
   civilAddDaysYmd,
@@ -112,6 +115,7 @@ type AdminBookingRow = {
   towelAddon: boolean;
   hasSageCredit: boolean;
   memberRole: string | null;
+  unpaid: boolean;
 };
 
 function startOfCalendarWeekSunday(d: Date) {
@@ -170,6 +174,7 @@ function normalizeBooking(
     towelAddon: Boolean(pid && addonAccess.towelProfileIds.has(pid)),
     hasSageCredit: Boolean(pid && addonAccess.cafeProfileIds.has(pid)),
     memberRole: prof?.role ?? null,
+    unpaid: Boolean((raw as { unpaid?: boolean | null }).unpaid),
   };
 }
 
@@ -275,6 +280,9 @@ function BookingsPage() {
     [viewWeekStart],
   );
 
+  /** Bookings that are the member's first class with us (no earlier booking they kept). */
+  const [firstTimerIds, setFirstTimerIds] = useState<Set<string>>(new Set());
+
   const loadWeek = useCallback(async () => {
     setLoading(true);
     const weekStartKey = ymdInTimeZone(viewWeekStart, STUDIO_TIMEZONE);
@@ -351,6 +359,27 @@ function BookingsPage() {
       .filter((r): r is AdminBookingRow => r !== null);
     setBookings(mapped);
     setLoading(false);
+
+    // First timers: members with no kept booking before this week; their earliest one this week counts.
+    const kept = mapped.filter((b) => b.profile_id && (b.status === "confirmed" || b.status === "attended"));
+    const profileIds = [...new Set(kept.map((b) => b.profile_id as string))];
+    const { data: earlier } = await selectInChunks<{ profile_id: string }>(profileIds, (chunk) =>
+      supabase
+        .from("bookings")
+        .select("profile_id, classes!inner(starts_at)")
+        .in("profile_id", chunk)
+        .in("status", ["confirmed", "attended"])
+        .lt("classes.starts_at", startIso),
+    );
+    const returning = new Set(earlier.map((r) => r.profile_id));
+    const firstByProfile = new Map<string, AdminBookingRow>();
+    for (const b of kept) {
+      const pid = b.profile_id as string;
+      if (returning.has(pid)) continue;
+      const cur = firstByProfile.get(pid);
+      if (!cur || b.classStartsAtIso < cur.classStartsAtIso) firstByProfile.set(pid, b);
+    }
+    setFirstTimerIds(new Set([...firstByProfile.values()].map((b) => b.id)));
   }, [viewWeekStart]);
 
   useEffect(() => {
@@ -739,6 +768,35 @@ function BookingsPage() {
                       {session.location?.trim() ? ` · ${session.location.trim()}` : ""}
                     </p>
                   </div>
+                  {(() => {
+                    const roster = (bookingsByClass.get(session.id) ?? []).filter(
+                      (b) => b.status === "confirmed" || b.status === "attended",
+                    );
+                    const firsts = roster.filter((b) => firstTimerIds.has(b.id)).length;
+                    const unpaid = roster.filter((b) => b.unpaid).length;
+                    return (
+                      <>
+                        {firsts > 0 ? (
+                          <span
+                            title={`${firsts} first timer${firsts === 1 ? "" : "s"}`}
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-amber-800"
+                          >
+                            <Star className="h-3 w-3 fill-amber-500 text-amber-500" aria-hidden />
+                            {firsts}
+                          </span>
+                        ) : null}
+                        {unpaid > 0 ? (
+                          <span
+                            title={`${unpaid} not paid yet`}
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white"
+                          >
+                            <DollarSign className="h-3 w-3" aria-hidden />
+                            {unpaid}
+                          </span>
+                        ) : null}
+                      </>
+                    );
+                  })()}
                   {isClassEnded(session, nowMs) ? (
                     // Once a class is over, show who actually came, not who booked.
                     <span className="shrink-0 tabular-nums text-xs font-semibold text-[#4a6b3c]">
