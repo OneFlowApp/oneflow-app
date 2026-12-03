@@ -550,7 +550,7 @@ export function AssignPackageDialog({
       productId: selectedProduct.id,
       expiresAt,
       paymentId: "preview",
-      category: selectedProduct.category ?? "yoga",
+      category: selectedProduct.category || "yoga",
       allowedClassTypes: selectedProduct.allowed_class_types?.length
         ? selectedProduct.allowed_class_types
         : [...defaultAllowedClassTypesForCreditCategory(selectedProduct.category)],
@@ -777,7 +777,7 @@ export function AssignPackageDialog({
               product_id: product.id,
               product_name:
                 allowances.length > 1 ? `${product.name} - ${al.label?.trim() || "Included"}` : product.name,
-              category: product.category ?? "yoga",
+              category: product.category || "yoga",
               allowed_class_types: al.class_types ?? [],
               credits_total: c,
               credits_remaining: c,
@@ -796,7 +796,7 @@ export function AssignPackageDialog({
         expiresAt,
         paymentId: "manual_assignment",
         purchasedAt,
-        category: product.category ?? "yoga",
+        category: product.category || "yoga",
         allowedClassTypes: product.allowed_class_types?.length
           ? product.allowed_class_types
           : [...defaultAllowedClassTypesForCreditCategory(product.category)],
@@ -944,7 +944,7 @@ export function AssignPackageDialog({
         .insert({
           name,
           description: customNote.trim() || null,
-          category: customAccess.category,
+          category: customAccess.category || "yoga",
           price_zar: 0,
           credit_count: isUnlimited ? 999 : total,
           validity_days: validityDays,
@@ -1031,7 +1031,7 @@ export function AssignPackageDialog({
           profile_id: t.profileId,
           product_id: savedProductId,
           product_name: name,
-          category: customAccess.category,
+          category: customAccess.category || "yoga",
           allowed_class_types: customAccess.types,
           credits_total: total,
           credits_remaining: total,

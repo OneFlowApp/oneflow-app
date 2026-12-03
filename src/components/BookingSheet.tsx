@@ -11,6 +11,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
+import { edgeFunctionErrorMessage } from "@/lib/supabaseErrors";
 import { OutstandingFeesCard } from "@/components/OutstandingFeesCard";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/auth";
@@ -535,7 +536,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
     setPayCheckoutSlow(false);
     setLoading(false);
     if (yocoErr) {
-      toast.error(yocoErr.message ?? "Checkout failed");
+      toast.error(await edgeFunctionErrorMessage(yocoErr, checkout, "Checkout failed"));
       return;
     }
     const redirect =
@@ -665,7 +666,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
       data: finData,
     });
     if (finErr) {
-      toast.error(finErr.message ?? "Invite created but email failed.");
+      toast.error(await edgeFunctionErrorMessage(finErr, finData, "Invite created but email failed."));
     } else {
       toast.success("Invite sent", {
         description: `Emailed ${email}.`,
@@ -720,7 +721,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
     setPayCheckoutSlow(false);
     setInviteBusy(false);
     if (yocoErr) {
-      toast.error(yocoErr.message ?? "Checkout failed");
+      toast.error(await edgeFunctionErrorMessage(yocoErr, checkout, "Checkout failed"));
       return;
     }
     const redirect =
@@ -761,7 +762,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
       body: { class_invite_id: inviteId, after_payment: false },
     });
     if (finErr) {
-      toast.error(finErr.message ?? "Invite created but notification failed.");
+      toast.error(await edgeFunctionErrorMessage(finErr, null, "Invite created but notification failed."));
     } else {
       toast.success("Invite sent", {
         description: "Your friend was notified by email and in the app.",
@@ -813,7 +814,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
     setPayCheckoutSlow(false);
     setInviteBusy(false);
     if (yocoErr) {
-      toast.error(yocoErr.message ?? "Checkout failed");
+      toast.error(await edgeFunctionErrorMessage(yocoErr, checkout, "Checkout failed"));
       return;
     }
     const redirect =
