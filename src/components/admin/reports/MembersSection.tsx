@@ -18,6 +18,8 @@ import { MemberNudgeDialog } from "@/components/admin/reports/MemberNudgeDialog"
 import type { SegmentRow } from "@/components/admin/reports/memberNudgeTypes";
 import type { NudgeKind } from "@/lib/memberNudgeTemplates";
 import { BOOKABLE_MEMBER_OR_FILTER } from "@/lib/bookableMembers";
+import { useAuth } from "@/contexts/auth";
+import { canEdit } from "@/lib/roleAccess";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { supabase } from "@/lib/supabase";
 import { downloadReportCsv } from "@/lib/reportsCsv";
@@ -120,6 +122,8 @@ function shortDate(iso: string): string {
 export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
   const [state, setState] = useState<SectionState>(EMPTY);
   const [nudgeOpen, setNudgeOpen] = useState(false);
+  const { profile: viewerProfile } = useAuth();
+  const canChangeReports = canEdit(viewerProfile, "reports");
   const [nudgeKind, setNudgeKind] = useState<NudgeKind>("lapsed");
   const { startUtcIso, endUtcIso } = bounds;
 
@@ -563,7 +567,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
                   size="sm"
                   className="h-7 gap-1 text-xs"
                   onClick={() => openNudge(bucket.nudgeKind)}
-                  disabled={state.loading || bucket.rows.length === 0}
+                  disabled={state.loading || bucket.rows.length === 0 || !canChangeReports}
                 >
                   <Mail className="h-3 w-3" /> Send nudge
                 </Button>

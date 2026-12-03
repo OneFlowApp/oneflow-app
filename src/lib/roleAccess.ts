@@ -11,7 +11,7 @@ export type RoleProfile = {
   secondary_roles?: readonly string[] | null;
 };
 
-export type StaffRole = "director" | "management" | "marketing" | "front_desk" | "guide" | "boh";
+export type StaffRole = "director" | "management" | "marketing" | "front_desk" | "guide" | "boh" | "accountant";
 
 /** One admin page = one area (the first segment after `/admin`). */
 export type AdminArea =
@@ -76,6 +76,8 @@ const PAGES: Record<StaffRole, readonly AdminArea[]> = {
   front_desk: ["check-in", "bookings"],
   guide: ["check-in", "bookings", "payouts"],
   boh: ["bookings"],
+  // Accountants: view Reports and Transactions and download the CSVs. Nothing else.
+  accountant: ["reports", "transactions"],
 };
 
 /** Areas each role can change. Every other page they open is view only. */
@@ -86,6 +88,7 @@ const EDIT: Record<StaffRole, readonly AdminArea[]> = {
   front_desk: ["check-in", "bookings"],
   guide: ["check-in", "payouts"],
   boh: [],
+  accountant: [],
 };
 
 /** Roles that may see a member's email address and date of birth. */

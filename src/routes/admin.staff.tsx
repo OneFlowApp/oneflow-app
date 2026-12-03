@@ -63,7 +63,7 @@ export const Route = createFileRoute("/admin/staff")({
 const TZ = "Africa/Johannesburg";
 const PAGE_SIZE = 20;
 
-type StaffRole = "director" | "management" | "guide" | "front_desk" | "boh" | "marketing" | "team";
+type StaffRole = "director" | "management" | "guide" | "front_desk" | "boh" | "marketing" | "team" | "accountant";
 
 const STAFF_ROLES: StaffRole[] = [
   "director",
@@ -73,6 +73,7 @@ const STAFF_ROLES: StaffRole[] = [
   "boh",
   "marketing",
   "team",
+  "accountant",
 ];
 
 const ROLE_LABEL: Record<StaffRole, string> = {
@@ -83,6 +84,7 @@ const ROLE_LABEL: Record<StaffRole, string> = {
   boh: "BOH",
   marketing: "Marketing",
   team: "Team",
+  accountant: "Accountant (view reports)",
 };
 
 const ROLE_BADGE: Record<StaffRole, string> = {
@@ -93,6 +95,7 @@ const ROLE_BADGE: Record<StaffRole, string> = {
   boh: "bg-orange-100 text-orange-800",
   marketing: "bg-pink-100 text-pink-800",
   team: "bg-gray-200 text-gray-800",
+  accountant: "bg-amber-100 text-amber-800",
 };
 
 type StaffRow = {
@@ -299,6 +302,7 @@ function StaffPage() {
       boh: 0,
       marketing: 0,
       team: 0,
+      accountant: 0,
     };
     for (const r of rows) tally[r.role] += 1;
     return tally;

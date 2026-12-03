@@ -9,6 +9,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useAuth } from "@/contexts/auth";
+import { canEdit } from "@/lib/roleAccess";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -76,6 +78,8 @@ export function MultiStudioSection() {
   const [gpOnly, setGpOnly] = useState<Row[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const { profile: viewerProfile } = useAuth();
+  const canChangeReports = canEdit(viewerProfile, "reports");
   const [editing, setEditing] = useState<{ row: Row; focusUpgrade: boolean } | null>(null);
 
   useEffect(() => {
@@ -311,14 +315,14 @@ export function MultiStudioSection() {
                   <td className="px-3 py-2 text-right tabular-nums">{r.how.startsWith("Comp") ? "—" : r.amount > 0 ? rand(r.amount) : "Not recorded"}</td>
                   <td className="px-3 py-2 text-xs">{r.upgrade}</td>
                   <td className="px-3 py-2 text-right">
-                    <button
+                    {canChangeReports ? <button
                       type="button"
                       onClick={() => setEditing({ row: r, focusUpgrade: false })}
                       className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-1 text-xs hover:bg-muted"
                     >
                       <Pencil className="h-3 w-3" aria-hidden />
                       Edit
-                    </button>
+                    </button> : null}
                   </td>
                 </tr>
               ))}
@@ -344,13 +348,13 @@ export function MultiStudioSection() {
                     · {r.pack} · expires {r.expires ? formatStudioDateNumeric(r.expires) : "—"}
                   </span>
                 </span>
-                <button
+                {canChangeReports ? <button
                   type="button"
                   onClick={() => setEditing({ row: r, focusUpgrade: true })}
                   className="rounded-full border border-[#5f7a52]/40 bg-[#5f7a52]/10 px-3 py-1 text-xs font-semibold text-[#3d4f36] hover:bg-[#5f7a52]/20"
                 >
                   Add upgrade / edit
-                </button>
+                </button> : null}
               </li>
             ))}
           </ul>

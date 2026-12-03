@@ -34,6 +34,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useAuth } from "@/contexts/auth";
+import { canEdit } from "@/lib/roleAccess";
 import { supabase } from "@/lib/supabase";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
 import { civilAddDaysYmd, dayBoundsForDateKey, STUDIO_TIMEZONE, todayDateKey } from "@/lib/timezone";
@@ -152,6 +154,9 @@ function downloadCsv(filename: string, rows: string[][]) {
 }
 
 function TransactionsPage() {
+  const { profile: viewerProfile } = useAuth();
+  // Accountants (and anyone view-only here) see everything but can't refund.
+  const canChangeTx = canEdit(viewerProfile, "transactions");
   const [rows, setRows] = useState<TxRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
@@ -694,7 +699,7 @@ function TransactionsPage() {
                       >
                         Refunded
                       </span>
-                    ) : r.creditIds.length === 0 ? (
+                    ) : r.creditIds.length === 0 || !canChangeTx ? (
                       <span className="text-xs text-muted-foreground">—</span>
                     ) : (
                       <Button
