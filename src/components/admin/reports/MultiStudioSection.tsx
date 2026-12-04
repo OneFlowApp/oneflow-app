@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth";
+import { ClientName } from "@/components/admin/ClientName";
 import { canEdit } from "@/lib/roleAccess";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ type Row = {
   upgradeAmount: number;
   /** For editing. */
   creditIds: string[];
+  profileId: string | null;
   online: boolean;
   passWhere: Where;
   upgradeWhere: Where | null;
@@ -164,6 +166,7 @@ export function MultiStudioSection() {
         const yid = String(first.yoco_payment_id ?? "");
         target.push({
           creditIds: g.rows.map((r) => String(r.id)),
+          profileId: first.profile_id ? String(first.profile_id) : null,
           online: pay.online,
           passWhere: yid.startsWith("manual_green_point") ? "green_point" : yid.startsWith("manual_studio") ? "studio" : "none",
           upgradeWhere: up ? (up.where as Where) : null,
@@ -294,7 +297,9 @@ export function MultiStudioSection() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} className="border-t border-border align-top">
-                  <td className="px-3 py-2 font-medium">{r.client}</td>
+                  <td className="px-3 py-2 font-medium">
+                    <ClientName profileId={r.profileId}>{r.client}</ClientName>
+                  </td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">
                     <div>{r.email}</div>
                     <div>{r.phone}</div>
@@ -342,7 +347,9 @@ export function MultiStudioSection() {
             {gpOnly.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <span>
-                  <span className="font-medium">{r.client}</span>
+                  <ClientName profileId={r.profileId} className="font-medium">
+                    {r.client}
+                  </ClientName>
                   <span className="text-muted-foreground">
                     {" "}
                     · {r.pack} · expires {r.expires ? formatStudioDateNumeric(r.expires) : "—"}

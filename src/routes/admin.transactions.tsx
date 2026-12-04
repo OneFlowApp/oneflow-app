@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/auth";
+import { ClientName } from "@/components/admin/ClientName";
 import { canEdit } from "@/lib/roleAccess";
 import { supabase } from "@/lib/supabase";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
@@ -635,7 +636,9 @@ function TransactionsPage() {
                     {formatDate(r.date)}
                   </td>
                   <td className="max-w-[160px] px-5 py-3">
-                    <p className="truncate font-semibold text-foreground">{r.memberName}</p>
+                    <p className="truncate font-semibold text-foreground">
+                      <ClientName profileId={r.memberId}>{r.memberName}</ClientName>
+                    </p>
                   </td>
                   <td className="max-w-[200px] px-5 py-3">
                     <p className="truncate font-medium text-foreground">{r.productName}</p>

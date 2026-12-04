@@ -20,6 +20,7 @@ import type { NudgeKind } from "@/lib/memberNudgeTemplates";
 import { BOOKABLE_MEMBER_OR_FILTER } from "@/lib/bookableMembers";
 import { useAuth } from "@/contexts/auth";
 import { canEdit } from "@/lib/roleAccess";
+import { ClientName } from "@/components/admin/ClientName";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { supabase } from "@/lib/supabase";
 import { downloadReportCsv } from "@/lib/reportsCsv";
@@ -75,7 +76,7 @@ type SectionState = {
   frequency: { name: string; value: number }[];
   lapsedRows: SegmentRow[];
   churnedRows: SegmentRow[];
-  topLtvRows: { name: string; email: string; ltv: number }[];
+  topLtvRows: { id: string; name: string; email: string; ltv: number }[];
   errorMsg: string | null;
 };
 
@@ -312,6 +313,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
       // Top 10 LTV among customers (skip zero-LTV).
       const topLtvRows = customers
         .map((c) => ({
+          id: c.id,
           name: fullName(c),
           email: c.email ?? "",
           ltv: ltvByProfile.get(c.id) ?? 0,
@@ -607,7 +609,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
                     {bucket.rows.slice(0, 25).map((r) => (
                       <tr key={r.id} className="border-t border-[#c5d4b8]/40">
                         <td className="px-2 py-2 font-medium">
-                          {r.name}
+                          <ClientName profileId={r.id}>{r.name}</ClientName>
                           {r.email ? (
                             <span className="ml-1 block text-[10px] text-muted-foreground">
                               {r.email}
@@ -687,7 +689,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
                   <tr key={`${r.name}-${i}`} className="border-t border-[#c5d4b8]/40">
                     <td className="px-2 py-2 font-medium">
                       <span className="mr-2 tabular-nums text-muted-foreground">{i + 1}.</span>
-                      {r.name}
+                      <ClientName profileId={r.id}>{r.name}</ClientName>
                       {r.email ? (
                         <span className="ml-1 block text-[10px] text-muted-foreground">
                           {r.email}
