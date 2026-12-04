@@ -318,7 +318,7 @@ export function CustomerProfileSheet({
         )
         .eq("profile_id", customerId)
         .order("created_at", { ascending: false })
-        .limit(20),
+        .limit(1000),
     ]);
 
     const now = Date.now();
@@ -384,10 +384,13 @@ export function CustomerProfileSheet({
     return [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim() || "Member";
   }, [profile]);
 
-  const filteredBookings = useMemo(() => {
+  // Full history is loaded; the latest 20 show first, with "Show all" for the rest.
+  const [showAllBookings, setShowAllBookings] = useState(false);
+  const matchingBookings = useMemo(() => {
     if (bookingStatusFilter === "all") return bookings;
     return bookings.filter((b) => b.status === bookingStatusFilter);
   }, [bookings, bookingStatusFilter]);
+  const filteredBookings = showAllBookings ? matchingBookings : matchingBookings.slice(0, 20);
 
   const saveSecondaryRoles = async () => {
     if (!profile || !canManage) return;
@@ -1379,6 +1382,15 @@ export function CustomerProfileSheet({
                     </table>
                   </div>
                 )}
+                {matchingBookings.length > 20 ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllBookings((v) => !v)}
+                    className="mt-2 text-xs font-semibold text-[#3d4f36] underline"
+                  >
+                    {showAllBookings ? "Show latest 20" : `Show all ${matchingBookings.length} bookings`}
+                  </button>
+                ) : null}
               </section>
 
               <section className="border-t border-border pt-6">

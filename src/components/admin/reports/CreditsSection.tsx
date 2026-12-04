@@ -3,6 +3,7 @@ import { CreditCard, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/admin/StatCard";
+import { ClientName } from "@/components/admin/ClientName";
 import { SectionPeriodPicker, useSectionPeriod } from "@/components/admin/reports/SectionPeriod";
 import { supabase } from "@/lib/supabase";
 import { downloadReportCsv } from "@/lib/reportsCsv";
@@ -25,7 +26,15 @@ type CreditRow = {
   profile?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null;
 };
 
-type Expiring = { id: string; name: string; email: string; pass: string; left: number; expires: string };
+type Expiring = {
+  id: string;
+  profileId: string | null;
+  name: string;
+  email: string;
+  pass: string;
+  left: number;
+  expires: string;
+};
 
 type State = {
   loading: boolean;
@@ -126,6 +135,7 @@ export function CreditsSection() {
           const p = Array.isArray(r.profile) ? r.profile[0] : r.profile;
           expiringList.push({
             id: r.id,
+            profileId: r.profile_id,
             name: [p?.first_name, p?.last_name].filter(Boolean).join(" ").trim() || "—",
             email: p?.email ?? "",
             pass: r.product_name ?? "Pass",
@@ -304,7 +314,9 @@ export function CreditsSection() {
                 {s.expiringList.map((e) => (
                   <tr key={e.id} className="border-t border-border">
                     <td className="px-3 py-2">
-                      <span className="font-medium">{e.name}</span>
+                      <ClientName profileId={e.profileId} className="font-medium">
+                        {e.name}
+                      </ClientName>
                       <span className="block text-xs text-muted-foreground">{e.email}</span>
                     </td>
                     <td className="px-3 py-2">{e.pass}</td>
