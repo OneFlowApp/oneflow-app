@@ -1,8 +1,33 @@
 import { createRouter, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { routeTree } from "./routeTree.gen";
+import { isStaleBuildError, reloadForNewVersion } from "./lib/staleBuild";
 
 function DefaultErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   const router = useRouter();
+  const stale = isStaleBuildError(error);
+  useEffect(() => {
+    if (stale) reloadForNewVersion();
+  }, [stale]);
+
+  if (stale) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4">
+        <div className="max-w-md text-center">
+          <h1 className="text-xl font-semibold text-foreground">Updating to the latest version…</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            If this page doesn't refresh by itself, tap the button.
+          </p>
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-6 inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+          >
+            Refresh
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">

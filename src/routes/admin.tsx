@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { isStaleBuildError, reloadForNewVersion } from "@/lib/staleBuild";
 import * as React from "react";
 import { useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
@@ -106,6 +107,7 @@ class AdminErrorBoundary extends React.Component<
 
   componentDidCatch(error: unknown) {
     console.error("admin layout render error", error);
+    if (isStaleBuildError(error)) reloadForNewVersion();
   }
 
   render() {
