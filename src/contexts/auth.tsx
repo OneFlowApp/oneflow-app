@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { prefetchHomePage } from "@/lib/queries/homePage";
 import type { User } from "@supabase/supabase-js";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, syncCachedAuthUser } from "@/lib/supabase";
@@ -61,6 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       const u = session?.user ?? null;
       syncCachedAuthUser(u);
+      // Opening the app on Home: start loading Home's data now, alongside the profile.
+      if (u && window.location.pathname === "/") prefetchHomePage(u.id);
       setUser(u);
       setAuthReady(true);
     });
