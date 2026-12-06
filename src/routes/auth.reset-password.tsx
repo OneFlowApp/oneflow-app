@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/lib/supabase";
+import { clearPasswordRecovery, isPasswordRecoveryPending, supabase } from "@/lib/supabase";
 import oneflowLogo from "@/assets/oneflow-logo.webp";
 
 export const Route = createFileRoute("/auth/reset-password")({
@@ -37,7 +37,10 @@ function isRecoveryAccessToken(accessToken: string | undefined): boolean {
     ) as { amr?: unknown };
     return (
       Array.isArray(payload.amr) &&
-      payload.amr.some((x) => String(x).toLowerCase() === "recovery")
+      payload.amr.some((x) => {
+        const method = typeof x === "object" && x !== null ? (x as { method?: unknown }).method : x;
+        return String(method).toLowerCase() === "recovery";
+      })
     );
   } catch {
     return false;
@@ -100,6 +103,7 @@ export default function ResetPasswordPage() {
       const recoverySession =
         hadRecoveryInUrl ||
         sawPasswordRecovery.current ||
+        isPasswordRecoveryPending() ||
         isRecoveryAccessToken(session.access_token);
 
       if (!recoverySession) {
@@ -139,6 +143,7 @@ export default function ResetPasswordPage() {
       toast.error(error.message || "Could not update password. Try again or request a new link.");
       return;
     }
+    clearPasswordRecovery();
     toast.success("Password updated!");
     window.setTimeout(() => {
       navigate({ to: "/", replace: true });

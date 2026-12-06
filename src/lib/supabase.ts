@@ -3,6 +3,44 @@ import { createClient, type User } from "@supabase/supabase-js";
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
+// Password reset links arrive as ...#access_token=...&type=recovery. Supabase reads and clears
+// that from the address bar as soon as the app starts, and announces PASSWORD_RECOVERY once,
+// usually before the reset page has loaded. Note it here, first thing, so the page can't miss it.
+const RECOVERY_KEY = "oneflow:password-recovery";
+const RECOVERY_WINDOW_MS = 60 * 60 * 1000;
+
+function markPasswordRecovery() {
+  try {
+    sessionStorage.setItem(RECOVERY_KEY, String(Date.now()));
+  } catch {
+    // storage unavailable: the page still checks the address bar itself
+  }
+}
+
+if (typeof window !== "undefined") {
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const query = new URLSearchParams(window.location.search);
+  if ((hash.get("type") || query.get("type") || "").toLowerCase() === "recovery") markPasswordRecovery();
+}
+
+/** True if this tab opened a password reset link in the last hour and hasn't finished it. */
+export function isPasswordRecoveryPending(): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(RECOVERY_KEY) ?? 0);
+    return at > 0 && Date.now() - at < RECOVERY_WINDOW_MS;
+  } catch {
+    return false;
+  }
+}
+
+export function clearPasswordRecovery() {
+  try {
+    sessionStorage.removeItem(RECOVERY_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 let cachedUser: User | null = null;
@@ -13,7 +51,8 @@ export function syncCachedAuthUser(user: User | null) {
   cachedUser = user;
 }
 
-supabase.auth.onAuthStateChange((_event, session) => {
+supabase.auth.onAuthStateChange((event, session) => {
+  if (event === "PASSWORD_RECOVERY") markPasswordRecovery();
   cachedUser = session?.user ?? null;
 });
 
