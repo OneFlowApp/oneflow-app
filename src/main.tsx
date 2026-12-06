@@ -14,6 +14,22 @@ window.addEventListener("vite:preloadError", (event) => {
 
 const router = getRouter();
 
+// Keep the app's page on the phone so it opens without waiting for Netlify (public/sw.js).
+// When a newer version has been fetched in the background, the next tap to another screen
+// loads it, so nobody stays on an old version for long.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  let newVersionReady = false;
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (event.data === "oneflow:new-version") newVersionReady = true;
+  });
+  router.subscribe("onBeforeNavigate", ({ toLocation, pathChanged }) => {
+    if (newVersionReady && pathChanged) window.location.assign(toLocation.href);
+  });
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch((err) => console.warn("service worker", err));
+  });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

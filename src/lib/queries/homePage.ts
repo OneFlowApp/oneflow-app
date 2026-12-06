@@ -5,19 +5,15 @@ import {
   type MovementChallengeConfig,
 } from "@/lib/movementChallenge";
 import { fetchHomeEventCardConfig } from "@/lib/homeEventCard";
+import { summarizeMemberCreditTypes, type MemberCreditRow } from "@/lib/memberCreditBalance";
 import {
-  summarizeMemberCreditTypes,
-  type MemberCreditRow,
-} from "@/lib/memberCreditBalance";
-import {
-  fetchCafeCredits,
+  isCafeCredit,
   hasActiveCafeCredits,
+  type CafeCreditRow,
   sumCafeCreditsRemaining,
 } from "@/lib/cafeCredits";
-import {
-  fetchMatTowelAccess,
-  type MatTowelAccessRow,
-} from "@/lib/matTowelAccess";
+import { isMatTowelAccessCredit, type MatTowelAccessRow } from "@/lib/matTowelAccess";
+import { fetchLiveSpotlights } from "@/lib/homeSpotlights";
 import { supabase } from "@/lib/supabase";
 import { queryClient } from "@/lib/queryClient";
 import {
@@ -59,11 +55,7 @@ function oneClass<T>(v: T | T[] | null | undefined): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : v;
 }
 
-function upcomingFromMemberBookings(
-  rows: MemberBookingRow[],
-  nowMs: number,
-  limit = 10,
-) {
+function upcomingFromMemberBookings(rows: MemberBookingRow[], nowMs: number, limit = 10) {
   const upcoming: HomePageData["upcomingBookings"] = [];
   for (const row of rows) {
     if (row.status !== "confirmed") continue;
@@ -96,23 +88,26 @@ function weeklyDoneFromMemberBookings(rows: MemberBookingRow[]): number {
 }
 
 export async function fetchHomePageData(userId: string): Promise<HomePageData> {
-  const memberBookings = await queryClient.fetchQuery({
-    queryKey: queryKeys.memberBookings(userId),
-    queryFn: () => fetchMemberBookings(userId),
-    staleTime: 30_000,
-  });
-
-  const nowMs = Date.now();
+  // Everything in one round: each trip to the database takes about 0.2s from Cape Town,
+  // so waiting for one answer before asking the next adds up.
+  const challengeQuery = fetchMovementChallengeConfig().then(async (config) => ({
+    config,
+    stamped: config.enabled ? await countChallengeStampedDaysForConfig(userId, config) : 0,
+  }));
 
   const [
+    memberBookings,
     { data: profile },
     { data: fetchedUserCredits },
-    cafeCredits,
-    matTowelAccess,
-    movementChallenge,
+    { config: movementChallenge, stamped: challengeStamped },
     eventCardConfig,
     badges,
   ] = await Promise.all([
+    queryClient.fetchQuery({
+      queryKey: queryKeys.memberBookings(userId),
+      queryFn: () => fetchMemberBookings(userId),
+      staleTime: 30_000,
+    }),
     supabase
       .from("profiles")
       .select("first_name, weekly_goal, flow_points")
@@ -124,9 +119,7 @@ export async function fetchHomePageData(userId: string): Promise<HomePageData> {
         "id, credits_remaining, is_unlimited, expires_at, product_name, category, mat_access, towel_access",
       )
       .eq("profile_id", userId),
-    fetchCafeCredits(userId),
-    fetchMatTowelAccess(userId),
-    fetchMovementChallengeConfig(),
+    challengeQuery,
     fetchHomeEventCardConfig(),
     queryClient.fetchQuery({
       queryKey: queryKeys.memberBadges(userId),
@@ -135,14 +128,15 @@ export async function fetchHomePageData(userId: string): Promise<HomePageData> {
     }),
   ]);
 
+  const nowMs = Date.now();
   const creditRows = (fetchedUserCredits ?? []) as MemberCreditRow[];
+  // The café and mat & towel lists come from the same pass rows: no need to fetch them twice more.
+  const allCredits = (fetchedUserCredits ?? []) as unknown as (CafeCreditRow & MatTowelAccessRow)[];
+  const cafeCredits: CafeCreditRow[] = allCredits.filter((r) => isCafeCredit(r));
+  const matTowelAccess: MatTowelAccessRow[] = allCredits.filter((r) => isMatTowelAccessCredit(r));
   const cafeSum = sumCafeCreditsRemaining(cafeCredits);
   const cafeActive = hasActiveCafeCredits(cafeCredits);
   const fpRaw = (profile as { flow_points?: number | null } | null)?.flow_points;
-
-  const challengeStamped = movementChallenge.enabled
-    ? await countChallengeStampedDaysForConfig(userId, movementChallenge)
-    : 0;
 
   return {
     firstName: profile?.first_name?.trim() || null,
@@ -163,6 +157,20 @@ export async function fetchHomePageData(userId: string): Promise<HomePageData> {
     homeEventCard: eventCardConfig,
     badges,
   };
+}
+
+/** Start loading Home as soon as we know who's signed in, instead of after the profile loads. */
+export function prefetchHomePage(userId: string) {
+  void queryClient.prefetchQuery({
+    queryKey: queryKeys.homePage(userId),
+    queryFn: () => fetchHomePageData(userId),
+    staleTime: 30_000,
+  });
+  void queryClient.prefetchQuery({
+    queryKey: ["home-spotlights"],
+    queryFn: fetchLiveSpotlights,
+    staleTime: 60_000,
+  });
 }
 
 export function useHomePage(userId: string | undefined) {
