@@ -13,7 +13,7 @@ import {
 import { getUser, supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/auth";
 import { hasRole, isStaff } from "@/lib/roleAccess";
-import { supabaseErrorMessage } from "@/lib/supabaseErrors";
+import { functionErrorMessage, supabaseErrorMessage } from "@/lib/supabaseErrors";
 import { formatStudioDateShort } from "@/lib/timezone";
 
 type CreditRow = {
@@ -386,7 +386,11 @@ function PauseDialog({
       (checkout as { redirect_url?: string } | null)?.redirect_url;
     if (payErr || !redirect) {
       setBusy(false);
-      toast.error(payErr?.message ?? "Could not start payment");
+      toast.error(
+        payErr
+          ? await functionErrorMessage(payErr, "Could not start the payment. Please try again.")
+          : "Could not start payment",
+      );
       return;
     }
     window.location.href = redirect;

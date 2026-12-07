@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase, getUser } from "@/lib/supabase";
+import { functionErrorMessage } from "@/lib/supabaseErrors";
 
 type FeeRow = {
   id: string;
@@ -93,7 +94,11 @@ export function OutstandingFeesCard() {
       (data as { redirectUrl?: string; redirect_url?: string } | null)?.redirectUrl ??
       (data as { redirect_url?: string } | null)?.redirect_url;
     if (error || !redirect) {
-      toast.error(error?.message ?? "Could not start payment");
+      toast.error(
+        error
+          ? await functionErrorMessage(error, "Could not start the payment. Please try again.")
+          : "Could not start payment",
+      );
       return;
     }
     window.location.href = redirect;
