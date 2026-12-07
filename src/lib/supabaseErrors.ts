@@ -45,3 +45,21 @@ export async function edgeFunctionErrorMessage(
   }
   return supabaseErrorMessage(error, fallback);
 }
+
+/**
+ * A server function's own reason (e.g. "This pause has nothing to pay."), instead of the
+ * generic "Edge Function returned a non-2xx status code" members were seeing.
+ */
+export async function functionErrorMessage(error: unknown, fallback: string): Promise<string> {
+  const ctx = (error as { context?: unknown } | null)?.context;
+  if (ctx instanceof Response) {
+    try {
+      const body = (await ctx.clone().json()) as { error?: unknown; message?: unknown } | null;
+      const reason = body?.error ?? body?.message;
+      if (typeof reason === "string" && reason.trim()) return reason.trim();
+    } catch {
+      // not JSON
+    }
+  }
+  return fallback;
+}
