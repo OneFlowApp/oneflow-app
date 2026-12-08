@@ -9,6 +9,8 @@ import {
   Receipt,
   RotateCcw,
   Search,
+  Check,
+  ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -34,12 +36,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/auth";
 import { ClientName } from "@/components/admin/ClientName";
 import { canEdit } from "@/lib/roleAccess";
 import { supabase } from "@/lib/supabase";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
-import { civilAddDaysYmd, dayBoundsForDateKey, STUDIO_TIMEZONE, todayDateKey } from "@/lib/timezone";
+import {
+  civilAddDaysYmd,
+  dayBoundsForDateKey,
+  STUDIO_TIMEZONE,
+  todayDateKey,
+} from "@/lib/timezone";
 import { markManualCreditRefunded, refundYocoCredit } from "@/lib/refunds";
 import {
   isRecordedYocoPayment,
@@ -134,26 +149,6 @@ function jhbDayBoundsAt(daysAgo: number): { start: string; end: string } {
   return { start: startUtcIso, end: endUtcIso };
 }
 
-function csvEscape(s: string): string {
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
-    return `"${s.replaceAll('"', '""')}"`;
-  }
-  return s;
-}
-
-function downloadCsv(filename: string, rows: string[][]) {
-  const csv = rows.map((r) => r.map(csvEscape).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
 function TransactionsPage() {
   const { profile: viewerProfile } = useAuth();
   // Accountants (and anyone view-only here) see everything but can't refund.
@@ -161,7 +156,8 @@ function TransactionsPage() {
   const [rows, setRows] = useState<TxRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [methodFilter, setMethodFilter] = useState<string>("all");
+  // Empty = paid anywhere. Several can be ticked at once.
+  const [methodFilter, setMethodFilter] = useState<PaidWhere[]>([]);
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
   const [sort, setSort] = useState<SortKey>("date_desc");
@@ -179,7 +175,9 @@ function TransactionsPage() {
 
     const upgradesPromise = supabase
       .from("credit_access_upgrades")
-      .select("id, created_at, profile_id, product_name, paid_where, amount_zar, reference, profile:profile_id(first_name, last_name)")
+      .select(
+        "id, created_at, profile_id, product_name, paid_where, amount_zar, reference, profile:profile_id(first_name, last_name)",
+      )
       .order("created_at", { ascending: false })
       .limit(1000);
     const [creditsRes, offlineRes] = await Promise.all([
@@ -219,12 +217,14 @@ function TransactionsPage() {
     // pack's main part. List price only when no amount was recorded (older sales).
     const yocoPaid = new Map<string, number>();
     for (const raw of (data ?? []) as Record<string, unknown>[]) {
-      const profile = (Array.isArray(raw.profile) ? raw.profile[0] : raw.profile) as
-        | { first_name?: string; last_name?: string }
-        | null;
-      const product = (Array.isArray(raw.product) ? raw.product[0] : raw.product) as
-        | { name?: string; price_zar?: number }
-        | null;
+      const profile = (Array.isArray(raw.profile) ? raw.profile[0] : raw.profile) as {
+        first_name?: string;
+        last_name?: string;
+      } | null;
+      const product = (Array.isArray(raw.product) ? raw.product[0] : raw.product) as {
+        name?: string;
+        price_zar?: number;
+      } | null;
       const memberName =
         [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim() || "—";
       const partName = (raw.product_name as string | null)?.trim() || product?.name || "—";
@@ -233,16 +233,21 @@ function TransactionsPage() {
       // Online: when Yoco took the money. Loaded at a desk: when it was recorded (the pass's start
       // date can be set to anything, e.g. a Green Point purchase date or a future start).
       const date =
-        (paidWhere === "online" ? (raw.purchased_at as string | null) : (raw.created_at as string | null)) ??
+        (paidWhere === "online"
+          ? (raw.purchased_at as string | null)
+          : (raw.created_at as string | null)) ??
         (raw.purchased_at as string | null) ??
         new Date().toISOString();
       const key = [
         raw.profile_id,
         raw.product_id ?? partName,
-        paidWhere === "online" ? yoco : `${yoco}|${date}|${String(raw.created_at ?? "").slice(0, 16)}`,
+        paidWhere === "online"
+          ? yoco
+          : `${yoco}|${date}|${String(raw.created_at ?? "").slice(0, 16)}`,
       ].join("|");
       const paid = Number(raw.amount_paid_zar ?? 0) || 0;
-      if (paidWhere === "online" && paid > 0) yocoPaid.set(key, Math.max(yocoPaid.get(key) ?? 0, paid));
+      if (paidWhere === "online" && paid > 0)
+        yocoPaid.set(key, Math.max(yocoPaid.get(key) ?? 0, paid));
       const existing = groups.get(key);
       if (existing) {
         existing.creditIds.push(String(raw.id));
@@ -282,15 +287,17 @@ function TransactionsPage() {
     // Upgrades to Access to: Longkloof & Green Point done in the dashboard.
     const { data: upgradeData } = await upgradesPromise;
     for (const u of (upgradeData ?? []) as Record<string, unknown>[]) {
-      const profile = (Array.isArray(u.profile) ? u.profile[0] : u.profile) as
-        | { first_name?: string; last_name?: string }
-        | null;
+      const profile = (Array.isArray(u.profile) ? u.profile[0] : u.profile) as {
+        first_name?: string;
+        last_name?: string;
+      } | null;
       const where = String(u.paid_where);
       groups.set(`upgrade|${u.id}`, {
         id: `upgrade-${u.id}`,
         date: String(u.created_at),
         memberId: (u.profile_id as string | null) ?? null,
-        memberName: [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim() || "—",
+        memberName:
+          [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim() || "—",
         productId: null,
         productName: `Upgrade: Longkloof & Green Point${u.product_name ? ` (${u.product_name})` : ""}`,
         amount: Number(u.amount_zar ?? 0) || 0,
@@ -308,23 +315,27 @@ function TransactionsPage() {
     // Not ones paid off a pass, and not R0.
     const { data: dropInData } = await supabase
       .from("bookings")
-      .select("id, paid_at, paid_where, paid_amount_zar, profile_id, profile:profile_id(first_name, last_name), cls:class_id(name)")
+      .select(
+        "id, paid_at, paid_where, paid_amount_zar, profile_id, profile:profile_id(first_name, last_name), cls:class_id(name)",
+      )
       .not("paid_at", "is", null)
       .gt("paid_amount_zar", 0)
       .not("paid_where", "ilike", "Pass loaded%")
       .order("paid_at", { ascending: false })
       .limit(1000);
     for (const d of (dropInData ?? []) as Record<string, unknown>[]) {
-      const profile = (Array.isArray(d.profile) ? d.profile[0] : d.profile) as
-        | { first_name?: string; last_name?: string }
-        | null;
+      const profile = (Array.isArray(d.profile) ? d.profile[0] : d.profile) as {
+        first_name?: string;
+        last_name?: string;
+      } | null;
       const cls = (Array.isArray(d.cls) ? d.cls[0] : d.cls) as { name?: string } | null;
       const where = String(d.paid_where ?? "");
       groups.set(`dropin|${d.id}`, {
         id: `dropin-${d.id}`,
         date: String(d.paid_at),
         memberId: (d.profile_id as string | null) ?? null,
-        memberName: [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim() || "—",
+        memberName:
+          [profile?.first_name, profile?.last_name].filter(Boolean).join(" ").trim() || "—",
         productId: null,
         productName: `Drop-in: ${cls?.name ?? "class"}`,
         amount: Number(d.paid_amount_zar ?? 0) || 0,
@@ -341,13 +352,16 @@ function TransactionsPage() {
     // Passes bought as a gift and not claimed yet (once claimed they show under the friend).
     const { data: giftData } = await supabase
       .from("pack_gifts")
-      .select("id, product_id, product_name, amount_paid_zar, yoco_payment_id, paid_at, buyer:buyer_id(first_name, last_name)")
+      .select(
+        "id, product_id, product_name, amount_paid_zar, yoco_payment_id, paid_at, buyer:buyer_id(first_name, last_name)",
+      )
       .eq("status", "open")
       .eq("kind", "purchase");
     for (const g of (giftData ?? []) as Record<string, unknown>[]) {
-      const buyer = (Array.isArray(g.buyer) ? g.buyer[0] : g.buyer) as
-        | { first_name?: string; last_name?: string }
-        | null;
+      const buyer = (Array.isArray(g.buyer) ? g.buyer[0] : g.buyer) as {
+        first_name?: string;
+        last_name?: string;
+      } | null;
       groups.set(`gift|${g.id}`, {
         id: `gift-${g.id}`,
         date: String(g.paid_at),
@@ -375,7 +389,12 @@ function TransactionsPage() {
 
     const sumIn = (startIso: string, endIso: string) => {
       const online = mapped
-        .filter((r) => (isRealOnlineRevenue(r) || isCounterRevenue(r)) && r.date >= startIso && r.date <= endIso)
+        .filter(
+          (r) =>
+            (isRealOnlineRevenue(r) || isCounterRevenue(r)) &&
+            r.date >= startIso &&
+            r.date <= endIso,
+        )
         .reduce((acc, r) => acc + r.amount, 0);
       const offline = offlineRows
         .filter((r) => r.occurred_at >= startIso && r.occurred_at <= endIso)
@@ -401,7 +420,7 @@ function TransactionsPage() {
           `${r.memberName} ${r.productName} ${r.yocoPaymentId ?? ""} ${yocoCheckoutId(r.yocoPaymentId) ?? ""} ${yocoReferenceId(r.yocoPaymentId) ?? ""}`.toLowerCase();
         if (!hay.includes(ql)) return false;
       }
-      if (methodFilter !== "all" && r.paidWhere !== methodFilter) return false;
+      if (methodFilter.length > 0 && !methodFilter.includes(r.paidWhere)) return false;
       if (dateFrom && r.date < new Date(dateFrom).toISOString()) return false;
       if (dateTo) {
         const end = new Date(dateTo);
@@ -496,26 +515,54 @@ function TransactionsPage() {
     }
   };
 
-  const exportCsv = () => {
-    const header = [
-      "Date",
-      "Buyer",
-      "Product",
-      "Amount (ZAR)",
-      "Payment method",
-      "Yoco checkout ID (Online Reference)",
-      "Yoco reference ID",
-    ];
-    const body = filteredSorted.map((r) => [
-      formatDate(r.date),
-      r.memberName,
-      r.productName,
-      r.amount.toString(),
-      PAID_WHERE_LABEL[r.paidWhere],
-      yocoCheckoutId(r.yocoPaymentId) ?? "",
-      yocoReferenceId(r.yocoPaymentId) ?? "",
-    ]);
-    downloadCsv(`transactions-${new Date().toISOString().slice(0, 10)}.csv`, [header, ...body]);
+  const [exporting, setExporting] = useState(false);
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      const { default: writeExcelFile } = await import("write-excel-file/browser");
+      const bold = { fontWeight: "bold" as const };
+      const header = [
+        "Date",
+        "Buyer",
+        "Product",
+        "Amount (ZAR)",
+        "Payment method",
+        "Yoco checkout ID (Online Reference)",
+        "Yoco reference ID",
+      ].map((value) => ({ value, ...bold }));
+      // Excel has no time zones: shift to Cape Town time so the times match the screen.
+      const SAST_MS = 2 * 60 * 60 * 1000;
+      const body = filteredSorted.map((r) => {
+        const d = new Date(r.date);
+        return [
+          Number.isNaN(d.getTime())
+            ? { value: r.date }
+            : { type: Date, value: new Date(d.getTime() + SAST_MS), format: "dd mmm yyyy hh:mm" },
+          { value: r.memberName },
+          { value: r.productName },
+          { type: Number, value: r.amount, format: "#,##0.00" },
+          { value: PAID_WHERE_LABEL[r.paidWhere] },
+          { value: yocoCheckoutId(r.yocoPaymentId) ?? "" },
+          { value: yocoReferenceId(r.yocoPaymentId) ?? "" },
+        ];
+      });
+      await writeExcelFile([header, ...body], {
+        columns: [
+          { width: 18 },
+          { width: 28 },
+          { width: 34 },
+          { width: 14 },
+          { width: 22 },
+          { width: 38 },
+          { width: 24 },
+        ],
+      }).toFile(`transactions-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch (err) {
+      console.error("excel export", err);
+      toast.error("Could not create the Excel file. Please try again.");
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -532,10 +579,10 @@ function TransactionsPage() {
             type="button"
             variant="outline"
             className="gap-2"
-            onClick={exportCsv}
-            disabled={loading || filteredSorted.length === 0}
+            onClick={() => void exportExcel()}
+            disabled={loading || exporting || filteredSorted.length === 0}
           >
-            <Download className="h-4 w-4" /> Export CSV
+            <Download className="h-4 w-4" /> {exporting ? "Preparing…" : "Export Excel"}
           </Button>
         }
       />
@@ -556,18 +603,47 @@ function TransactionsPage() {
             className="w-full rounded-lg border border-border bg-card py-2.5 pl-9 pr-3 text-sm outline-none focus:border-primary"
           />
         </div>
-        <Select value={methodFilter} onValueChange={setMethodFilter}>
-          <SelectTrigger className="w-full sm:w-52">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Paid anywhere</SelectItem>
-            <SelectItem value="online">Online (Yoco)</SelectItem>
-            <SelectItem value="green_point">Paid at De Waterkant</SelectItem>
-            <SelectItem value="studio">Paid at Longkloof desk</SelectItem>
-            <SelectItem value="comp">Comp / assigned</SelectItem>
-          </SelectContent>
-        </Select>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full justify-between font-normal sm:w-52"
+            >
+              <span className="truncate">
+                {methodFilter.length === 0
+                  ? "Paid anywhere"
+                  : methodFilter.length === 1
+                    ? PAID_WHERE_LABEL[methodFilter[0]]
+                    : `${methodFilter.length} payment types`}
+              </span>
+              <ChevronDown className="h-4 w-4 opacity-50" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuItem onSelect={() => setMethodFilter([])}>
+              {methodFilter.length === 0 ? (
+                <Check className="mr-2 h-4 w-4" />
+              ) : (
+                <span className="mr-2 w-4" />
+              )}
+              Paid anywhere
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {(Object.keys(PAID_WHERE_LABEL) as PaidWhere[]).map((key) => (
+              <DropdownMenuCheckboxItem
+                key={key}
+                checked={methodFilter.includes(key)}
+                onSelect={(e) => e.preventDefault()}
+                onCheckedChange={(on) =>
+                  setMethodFilter((prev) => (on ? [...prev, key] : prev.filter((k) => k !== key)))
+                }
+              >
+                {PAID_WHERE_LABEL[key]}
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Input
           type="date"
           value={dateFrom}
@@ -628,96 +704,101 @@ function TransactionsPage() {
                 const referenceId = yocoReferenceId(r.yocoPaymentId);
                 const hasYocoIds = isRecordedYocoPayment(r.yocoPaymentId);
                 return (
-                <tr
-                  key={r.id}
-                  className={`border-t border-border ${r.refundedAt ? "bg-muted/30" : ""}`}
-                >
-                  <td className="whitespace-nowrap px-5 py-3 tabular-nums text-muted-foreground">
-                    {formatDate(r.date)}
-                  </td>
-                  <td className="max-w-[160px] px-5 py-3">
-                    <p className="truncate font-semibold text-foreground">
-                      <ClientName profileId={r.memberId}>{r.memberName}</ClientName>
-                    </p>
-                  </td>
-                  <td className="max-w-[200px] px-5 py-3">
-                    <p className="truncate font-medium text-foreground">{r.productName}</p>
-                  </td>
-                  <td
-                    className={`whitespace-nowrap px-5 py-3 text-base font-semibold tabular-nums ${r.refundedAt ? "text-muted-foreground line-through" : ""}`}
+                  <tr
+                    key={r.id}
+                    className={`border-t border-border ${r.refundedAt ? "bg-muted/30" : ""}`}
                   >
-                    {formatRand(r.amount)}
-                  </td>
-                  <td className="max-w-[200px] px-5 py-3">
-                    {checkoutId ? (
-                      <CopyableYocoId
-                        id={checkoutId}
-                        label="Checkout ID"
-                        csvColumn="Online Reference"
-                      />
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    )}
-                  </td>
-                  <td className="max-w-[200px] px-5 py-3">
-                    {referenceId ? (
-                      <div className="flex flex-col gap-1">
+                    <td className="whitespace-nowrap px-5 py-3 tabular-nums text-muted-foreground">
+                      {formatDate(r.date)}
+                    </td>
+                    <td className="max-w-[160px] px-5 py-3">
+                      <p className="truncate font-semibold text-foreground">
+                        <ClientName profileId={r.memberId}>{r.memberName}</ClientName>
+                      </p>
+                    </td>
+                    <td className="max-w-[200px] px-5 py-3">
+                      <p className="truncate font-medium text-foreground">{r.productName}</p>
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-5 py-3 text-base font-semibold tabular-nums ${r.refundedAt ? "text-muted-foreground line-through" : ""}`}
+                    >
+                      {formatRand(r.amount)}
+                    </td>
+                    <td className="max-w-[200px] px-5 py-3">
+                      {checkoutId ? (
                         <CopyableYocoId
-                          id={referenceId}
-                          label="Reference ID"
-                          csvColumn="Reference"
+                          id={checkoutId}
+                          label="Checkout ID"
+                          csvColumn="Online Reference"
                         />
-                        <a
-                          href={`https://portal.yoco.com/payments/${referenceId}`}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          className="inline-flex items-center gap-1 text-[10px] font-medium text-[#a3b693] hover:underline"
-                        >
-                          View in Yoco
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </div>
-                    ) : hasYocoIds && checkoutId ? (
-                      <span className="text-xs text-muted-foreground">After payment</span>
-                    ) : r.paymentMethod === "yoco" || isYocoCheckoutPlaceholder(r.yocoPaymentId) ? (
-                      <span className="text-xs text-amber-800">Not captured</span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    )}
-                  </td>
-                  <td className="px-5 py-3">
-                    <span className="inline-flex rounded-full bg-[#e8efe3] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d4f36]">
-                      {PAID_WHERE_LABEL[r.paidWhere]}
-                    </span>
-                    {r.paidWhere === "green_point" ? (
-                      <p className="mt-1 text-[10px] text-muted-foreground">De Waterkant revenue, not counted here</p>
-                    ) : null}
-                    {r.note ? <p className="mt-1 text-[10px] text-muted-foreground">{r.note}</p> : null}
-                  </td>
-                  <td className="whitespace-nowrap px-5 py-3 text-right">
-                    {r.refundedAt ? (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive"
-                        title={r.refundReason ?? undefined}
-                      >
-                        Refunded
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="max-w-[200px] px-5 py-3">
+                      {referenceId ? (
+                        <div className="flex flex-col gap-1">
+                          <CopyableYocoId
+                            id={referenceId}
+                            label="Reference ID"
+                            csvColumn="Reference"
+                          />
+                          <a
+                            href={`https://portal.yoco.com/payments/${referenceId}`}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[#a3b693] hover:underline"
+                          >
+                            View in Yoco
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
+                      ) : hasYocoIds && checkoutId ? (
+                        <span className="text-xs text-muted-foreground">After payment</span>
+                      ) : r.paymentMethod === "yoco" ||
+                        isYocoCheckoutPlaceholder(r.yocoPaymentId) ? (
+                        <span className="text-xs text-amber-800">Not captured</span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3">
+                      <span className="inline-flex rounded-full bg-[#e8efe3] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d4f36]">
+                        {PAID_WHERE_LABEL[r.paidWhere]}
                       </span>
-                    ) : r.creditIds.length === 0 || !canChangeTx ? (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 gap-1"
-                        onClick={() => openRefund(r)}
-                      >
-                        <RotateCcw className="h-3 w-3" /> Refund
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              );
+                      {r.paidWhere === "green_point" ? (
+                        <p className="mt-1 text-[10px] text-muted-foreground">
+                          De Waterkant revenue, not counted here
+                        </p>
+                      ) : null}
+                      {r.note ? (
+                        <p className="mt-1 text-[10px] text-muted-foreground">{r.note}</p>
+                      ) : null}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 text-right">
+                      {r.refundedAt ? (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive"
+                          title={r.refundReason ?? undefined}
+                        >
+                          Refunded
+                        </span>
+                      ) : r.creditIds.length === 0 || !canChangeTx ? (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-8 gap-1"
+                          onClick={() => openRefund(r)}
+                        >
+                          <RotateCcw className="h-3 w-3" /> Refund
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
               })}
             </tbody>
           </table>
