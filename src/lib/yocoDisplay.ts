@@ -6,6 +6,9 @@ const YOCO_PLACEHOLDER_IDS = new Set([
   "manual_component",
   "manual_green_point",
   "manual_studio",
+  // Free gifts, not payments: the new-member comp class and the Wellzone comp.
+  "welcome_comp",
+  "comp_wellzone",
 ]);
 
 function normalizedYocoId(raw: string | null | undefined): string {
