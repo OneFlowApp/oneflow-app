@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { trackCompleteRegistration } from "@/lib/metaPixel";
 import { useEffect, useState } from "react";
 import { getUser, supabase } from "@/lib/supabase";
 import { landingPathFor } from "@/lib/roleAccess";
@@ -189,6 +190,7 @@ function AuthPage() {
       toast.error(error.message);
       return;
     }
+    trackCompleteRegistration();
     if (data.session?.user) {
       await applyStoredReferrerToProfile(data.session.user.id);
       const dest = await resolveDestination(data.session.user.id, search.redirect);
