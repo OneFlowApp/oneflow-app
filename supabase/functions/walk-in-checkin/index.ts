@@ -136,12 +136,17 @@ serve(async (req) => {
 
     const { data: callerProfile } = await caller
       .from("profiles")
-      .select("role")
+      .select("role, secondary_roles")
       .eq("id", callerUser.id)
       .maybeSingle();
 
-    const callerRole = String(callerProfile?.role ?? "").toLowerCase();
-    if (!CHECK_IN_STAFF_ROLES.has(callerRole)) {
+    // Main role plus extra roles, the same way the app decides who sees the walk-in button.
+    // Guides who are also members have "customer" as their main role and "guide" as an extra one.
+    const callerRoles = [
+      String(callerProfile?.role ?? ""),
+      ...((callerProfile?.secondary_roles as string[] | null) ?? []).map(String),
+    ].map((r) => r.trim().toLowerCase());
+    if (!callerRoles.some((r) => CHECK_IN_STAFF_ROLES.has(r))) {
       return new Response(JSON.stringify({ ok: false, error: "You do not have permission to check in walk-ins", debug }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
