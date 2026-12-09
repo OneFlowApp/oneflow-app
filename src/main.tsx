@@ -32,8 +32,9 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 }
 
 // Meta Pixel: the app loads once, so count each move to a new screen (the first is in index.html).
-router.subscribe("onResolved", ({ pathChanged, fromLocation }) => {
-  if (pathChanged && fromLocation) trackPageView();
+// Admin screens are staff, not visitors, so they send nothing.
+router.subscribe("onResolved", ({ pathChanged, fromLocation, toLocation }) => {
+  if (pathChanged && fromLocation && !toLocation.pathname.startsWith("/admin")) trackPageView();
 });
 
 createRoot(document.getElementById("root")!).render(

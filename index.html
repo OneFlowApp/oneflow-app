@@ -27,7 +27,8 @@
       s.parentNode.insertBefore(t,s)}(window, document,'script',
       'https://connect.facebook.net/en_US/fbevents.js');
       fbq('init', '1593290155239247');
-      fbq('track', 'PageView');
+      // Admin screens are staff, not visitors: no PageView there.
+      if (location.pathname.indexOf('/admin') !== 0) fbq('track', 'PageView');
     </script>
     <!-- End Meta Pixel Code -->
   </head>
