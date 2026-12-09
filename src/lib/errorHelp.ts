@@ -16,7 +16,12 @@ function activityFor(path: string): string {
   if (p.startsWith("/pricing") || p.startsWith("/payment")) return "buy a pass";
   if (p.startsWith("/schedule")) return "book a class";
   if (p.startsWith("/gift")) return "gift or claim a pass";
-  if (p.startsWith("/onboarding") || p.startsWith("/signup") || p.startsWith("/login") || p.startsWith("/auth"))
+  if (
+    p.startsWith("/onboarding") ||
+    p.startsWith("/signup") ||
+    p.startsWith("/login") ||
+    p.startsWith("/auth")
+  )
     return "sign up or sign in";
   if (p.startsWith("/admin/payouts")) return "submit or view an invoice";
   if (p.startsWith("/admin/bookings")) return "manage bookings";
@@ -28,9 +33,13 @@ function activityFor(path: string): string {
 }
 
 function errorText(message: unknown): string {
-  let text = typeof message === "string" ? message : message instanceof Error ? message.message : "";
+  let text =
+    typeof message === "string" ? message : message instanceof Error ? message.message : "";
   // Drop technical "at https://…" traces so the message stays readable.
-  text = text.replace(/\s+at\s+(async\s+)?(\S+\s+)?\(?https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+  text = text
+    .replace(/\s+at\s+(async\s+)?(\S+\s+)?\(?https?:\/\/\S+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
   return (text || "Something went wrong").slice(0, 300);
 }
 
@@ -102,21 +111,35 @@ function watchCheckout() {
     if (name !== "yoco-checkout") return result;
     try {
       const body = (opts?.body ?? {}) as Record<string, unknown>;
-      const what = String(body.pack_id ?? body.invite_id ?? body.pause_id ?? (body.fee_ids ? "fees" : ""));
-      const err = result.error as { name?: string; message?: string; context?: { status?: number } } | null;
+      const what = String(
+        body.pack_id ?? body.invite_id ?? body.pause_id ?? (body.fee_ids ? "fees" : ""),
+      );
+      const err = result.error as {
+        name?: string;
+        message?: string;
+        context?: { status?: number };
+      } | null;
       if (err) {
         const status = Number(err.context?.status ?? 0);
-        const ours = err.name === "FunctionsFetchError" || err.name === "FunctionsRelayError" || status >= 500;
+        const ours =
+          err.name === "FunctionsFetchError" || err.name === "FunctionsRelayError" || status >= 500;
         if (ours) {
-          logPaymentFailure(`Checkout failed: ${err.message ?? "no response"}${status ? ` (${status})` : ""}`, {
-            "Paying for": what,
-          });
+          logPaymentFailure(
+            `Checkout failed: ${err.message ?? "no response"}${status ? ` (${status})` : ""}`,
+            {
+              "Paying for": what,
+            },
+          );
         }
       } else {
         const data = (result.data ?? {}) as Record<string, unknown>;
         if (!data.redirectUrl && !data.error) {
-          const yocoMsg = String(data.message ?? data.displayMessage ?? data.description ?? "").slice(0, 200);
-          logPaymentFailure(`Yoco didn't open a payment${yocoMsg ? `: ${yocoMsg}` : ""}`, { "Paying for": what });
+          const yocoMsg = String(
+            data.message ?? data.displayMessage ?? data.description ?? "",
+          ).slice(0, 200);
+          logPaymentFailure(`Yoco didn't open a payment${yocoMsg ? `: ${yocoMsg}` : ""}`, {
+            "Paying for": what,
+          });
         }
       }
     } catch {
@@ -125,6 +148,23 @@ function watchCheckout() {
     return result;
   };
 }
+
+/**
+ * A request cut off before it got an answer: Safari says "Load failed", Chrome "Failed to fetch".
+ * Either the connection dropped, or the page was reloading (for example onto a new version).
+ * Not an app fault, so it isn't logged for the daily email.
+ */
+function isConnectionDrop(message: unknown): boolean {
+  const text = errorText(message);
+  return /^(TypeError:\s*)?(Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?|Network request failed|The network connection was lost\.?)$/i.test(
+    text,
+  );
+}
+
+const CONNECTION_LOST = "Connection lost. Please check your signal and try again.";
+
+// Set when the page starts reloading or closing: requests cut off then need no message.
+let leavingPage = false;
 
 /** Call once at app start. */
 export function installErrorHelp() {
@@ -135,8 +175,24 @@ export function installErrorHelp() {
     const d = whatsappDigits(typeof data === "string" ? data : null);
     if (d) studioDigits = d;
   });
+  window.addEventListener("beforeunload", () => {
+    leavingPage = true;
+  });
+  window.addEventListener("pagehide", () => {
+    leavingPage = true;
+  });
+  window.addEventListener("pageshow", () => {
+    leavingPage = false;
+  });
   const original = toast.error.bind(toast);
-  toast.error = ((message: Parameters<typeof toast.error>[0], data?: Parameters<typeof toast.error>[1]) => {
+  toast.error = ((
+    message: Parameters<typeof toast.error>[0],
+    data?: Parameters<typeof toast.error>[1],
+  ) => {
+    if (isConnectionDrop(message)) {
+      if (leavingPage) return "";
+      return original(CONNECTION_LOST, { duration: 6000, id: "connection-lost" });
+    }
     logError(message);
     return original(message, {
       duration: 10000,
