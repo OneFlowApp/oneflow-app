@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { trackPurchase, trackSchedule } from "@/lib/metaPixel";
 import { userCreditCoversClassType } from "@/lib/allowedClassTypes";
 import { useEffect, useState } from "react";
 import { CalendarDays, Check, Loader2 } from "lucide-react";
@@ -45,7 +46,7 @@ const CREDIT_POLL_INTERVAL_MS = 2000;
 const CREDIT_POLL_TIMEOUT_MS = 40000;
 const CREDIT_RECENT_WINDOW_MS = 60 * 60 * 1000;
 
-type CreditRow = { id: string; is_unlimited: boolean | null };
+type CreditRow = { id: string; is_unlimited: boolean | null; amount_paid_zar?: number | string | null };
 
 /** Polls `user_credits` until the webhook-created credit for this pack appears, or times out. */
 async function waitForPackCredits(args: {
@@ -58,7 +59,7 @@ async function waitForPackCredits(args: {
     const since = new Date(Date.now() - CREDIT_RECENT_WINDOW_MS).toISOString();
     const { data, error } = await supabase
       .from("user_credits")
-      .select("id, is_unlimited, category, allowed_class_types")
+      .select("id, is_unlimited, category, allowed_class_types, amount_paid_zar")
       .eq("profile_id", args.profileId)
       .eq("product_id", args.packId)
       .gte("purchased_at", since)
@@ -198,6 +199,10 @@ function PaymentSuccessPage() {
         return;
       }
 
+      // Meta Pixel: the amount Yoco charged, once per purchase.
+      const paidZar = credits.reduce((sum, c) => sum + (Number(c.amount_paid_zar) || 0), 0);
+      trackPurchase(credits.map((c) => c.id).sort().join(","), paidZar);
+
       if (classId && autoBook) {
         // A pack with several parts (e.g. Reformer + Wellzone): book with the part that covers this class.
         const { data: clsRow } = await supabase.from("classes").select("class_type").eq("id", classId).maybeSingle();
@@ -226,6 +231,7 @@ function PaymentSuccessPage() {
           }
           return;
         }
+        trackSchedule();
         if (!cancelled) {
           setState({
             status: "success_class_booked",

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { trackSchedule } from "@/lib/metaPixel";
 import { addClassToCalendar } from "@/lib/addToCalendar";
 import { Link } from "@tanstack/react-router";
 import { Clock, MapPin, Users, Sparkles, UserPlus, Loader2, X } from "lucide-react";
@@ -242,6 +243,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
   const pointsValue = Math.floor(flowPoints / 100) * 10;
 
   const afterBookingConfirmed = async (bookingId: string) => {
+    trackSchedule();
     if (!userEmail) {
       console.warn("[BookingSheet] booking confirmation email skipped — no user email", {
         bookingId,

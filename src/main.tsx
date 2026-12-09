@@ -4,6 +4,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { getRouter } from "./router";
 import { queryClient } from "./lib/queryClient";
+import { trackPageView } from "./lib/metaPixel";
 import { reloadForNewVersion } from "./lib/staleBuild";
 import "./styles.css";
 
@@ -29,6 +30,11 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch((err) => console.warn("service worker", err));
   });
 }
+
+// Meta Pixel: the app loads once, so count each move to a new screen (the first is in index.html).
+router.subscribe("onResolved", ({ pathChanged, fromLocation }) => {
+  if (pathChanged && fromLocation) trackPageView();
+});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
