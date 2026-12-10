@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarPlus, Clock, MapPin, Share2, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { InvitesSentSection } from "@/components/InvitesSentSection";
 import { CancelBookingButton } from "@/components/CancelBookingButton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TypeBadge } from "@/components/TypeBadge";
@@ -91,7 +92,9 @@ function BookingsPage() {
 
   const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
   const [shareComposerOpen, setShareComposerOpen] = useState(false);
-  const [shareComposerInput, setShareComposerInput] = useState<ClassPracticeShareInput | null>(null);
+  const [shareComposerInput, setShareComposerInput] = useState<ClassPracticeShareInput | null>(
+    null,
+  );
 
   const {
     data: memberBookings = [],
@@ -117,9 +120,7 @@ function BookingsPage() {
           id: raw.id,
           status: raw.status,
           className: (cls ? classTitle(cls) : "") || "Class",
-          classType: displayClassType(
-            (cls ? classTypeSlugFor(cls) : null) ?? cls?.class_type,
-          ),
+          classType: displayClassType((cls ? classTypeSlugFor(cls) : null) ?? cls?.class_type),
           location: cls?.location ?? "",
           startsAt: new Date(cls?.starts_at ?? Date.now()),
           endsAt: cls?.ends_at ? new Date(cls.ends_at) : null,
@@ -354,6 +355,9 @@ function BookingsPage() {
                   ) : null}
                 </article>
               ))}
+            {tab === "upcoming" ? (
+              <InvitesSentSection userId={user?.id} timeZone={timeZone} />
+            ) : null}
           </>
         )}
       </main>
@@ -366,7 +370,6 @@ function BookingsPage() {
         }}
         input={shareComposerInput}
       />
-
     </AppShell>
   );
 }
