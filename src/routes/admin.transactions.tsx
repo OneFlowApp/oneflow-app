@@ -88,6 +88,8 @@ type TxRow = {
   creditIds: string[];
   paidWhere: PaidWhere;
   note: string | null;
+  /** Staff member who loaded the pass at a desk. Blank for online sales and older passes. */
+  loadedBy: string | null;
 };
 
 type PaidWhere = "online" | "green_point" | "studio" | "comp";
@@ -184,7 +186,7 @@ function TransactionsPage() {
       supabase
         .from("user_credits")
         .select(
-          "id, created_at, purchased_at, profile_id, product_id, product_name, yoco_payment_id, refunded_at, refund_reason, amount_paid_zar, payment_note, profile:profile_id(first_name, last_name), product:product_id(name, price_zar)",
+          "id, created_at, purchased_at, profile_id, product_id, product_name, yoco_payment_id, refunded_at, refund_reason, amount_paid_zar, payment_note, profile:profile_id(first_name, last_name), product:product_id(name, price_zar), loader:loaded_by(first_name, last_name)",
         )
         .order("created_at", { ascending: false })
         .limit(3000),
@@ -276,6 +278,13 @@ function TransactionsPage() {
         creditIds: [String(raw.id)],
         paidWhere,
         note: (raw.payment_note as string | null) ?? null,
+        loadedBy: (() => {
+          const l = (Array.isArray(raw.loader) ? raw.loader[0] : raw.loader) as {
+            first_name?: string;
+            last_name?: string;
+          } | null;
+          return [l?.first_name, l?.last_name].filter(Boolean).join(" ").trim() || null;
+        })(),
       });
     }
 
@@ -308,6 +317,7 @@ function TransactionsPage() {
         creditIds: [],
         paidWhere: where === "green_point" ? "green_point" : where === "studio" ? "studio" : "comp",
         note: (u.reference as string | null) ?? null,
+        loadedBy: null,
       });
     }
 
@@ -346,6 +356,7 @@ function TransactionsPage() {
         creditIds: [],
         paidWhere: /waterkant/i.test(where) ? "green_point" : "studio",
         note: where || null,
+        loadedBy: null,
       });
     }
 
@@ -377,6 +388,7 @@ function TransactionsPage() {
         creditIds: [],
         paidWhere: "online",
         note: null,
+        loadedBy: null,
       });
     }
 
@@ -529,6 +541,7 @@ function TransactionsPage() {
         "Payment method",
         "Yoco checkout ID (Online Reference)",
         "Yoco reference ID",
+        "Loaded by",
       ].map((value) => ({ value, ...bold }));
       // Excel has no time zones: shift to Cape Town time so the times match the screen.
       const SAST_MS = 2 * 60 * 60 * 1000;
@@ -544,6 +557,7 @@ function TransactionsPage() {
           { value: PAID_WHERE_LABEL[r.paidWhere] },
           { value: yocoCheckoutId(r.yocoPaymentId) ?? "" },
           { value: yocoReferenceId(r.yocoPaymentId) ?? "" },
+          { value: r.loadedBy ?? "" },
         ];
       });
       await writeExcelFile([header, ...body], {
@@ -773,6 +787,11 @@ function TransactionsPage() {
                       ) : null}
                       {r.note ? (
                         <p className="mt-1 text-[10px] text-muted-foreground">{r.note}</p>
+                      ) : null}
+                      {r.loadedBy ? (
+                        <p className="mt-1 text-[10px] text-muted-foreground">
+                          Loaded by {r.loadedBy}
+                        </p>
                       ) : null}
                     </td>
                     <td className="whitespace-nowrap px-5 py-3 text-right">
