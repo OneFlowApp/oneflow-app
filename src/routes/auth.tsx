@@ -47,7 +47,10 @@ function AuthLayout() {
 
 async function resolveDestination(userId: string, redirectPath?: string) {
   const safeRedirect =
-    redirectPath && (redirectPath.startsWith("/invite/") || redirectPath.startsWith("/gift/") || redirectPath.startsWith("/pack-gift/"))
+    redirectPath &&
+    (redirectPath.startsWith("/invite/") ||
+      redirectPath.startsWith("/gift/") ||
+      redirectPath.startsWith("/pack-gift/"))
       ? redirectPath
       : undefined;
 
@@ -77,6 +80,11 @@ function AuthPage() {
   const whatsappUrl = useStudioWhatsAppUrl();
   const navigate = useNavigate();
   const search = Route.useSearch();
+  // Came from a class invite: the class is only booked if they sign up with the invited email.
+  const invitedEmail =
+    search.redirect?.startsWith("/invite/") && search.email
+      ? search.email.trim().toLowerCase()
+      : null;
 
   useEffect(() => {
     captureReferrerFromSearch(window.location.search);
@@ -118,8 +126,7 @@ function AuthPage() {
   const [resetEmail, setResetEmail] = useState("");
   const [resetSending, setResetSending] = useState(false);
 
-  const passwordResetRedirect = () =>
-    `${window.location.origin}/auth/reset-password`;
+  const passwordResetRedirect = () => `${window.location.origin}/auth/reset-password`;
 
   const handleForgotSubmit = async () => {
     const trimmed = resetEmail.trim();
@@ -225,7 +232,9 @@ function AuthPage() {
           {mode === "signin" ? "Sign in" : "Create account"}
         </h1>
         <p className="mt-1 text-center text-xs text-muted-foreground">
-          {mode === "signin" ? "Welcome back to One Flow." : "Join One Flow with email and password."}
+          {mode === "signin"
+            ? "Welcome back to One Flow."
+            : "Join One Flow with email and password."}
         </p>
 
         {mode === "signin" ? (
@@ -288,6 +297,18 @@ function AuthPage() {
                 placeholder="you@example.com"
                 className="h-11 bg-background"
               />
+              {invitedEmail ? (
+                email.trim().toLowerCase() === invitedEmail ? (
+                  <p className="text-xs text-muted-foreground">
+                    Sign up with this email so the class you were invited to is booked for you.
+                  </p>
+                ) : (
+                  <p className="text-xs font-medium text-amber-800">
+                    Your invite was sent to {invitedEmail}. Sign up with that email, or the invited
+                    class won&apos;t be booked for you.
+                  </p>
+                )
+              ) : null}
             </div>
             <div className="space-y-2">
               <Label htmlFor="signup-password">Password</Label>

@@ -56,9 +56,7 @@ export function dismissClassReview(bookingId: string): void {
 export const CLASS_REVIEW_FLOW_COMPLETE = "oneflow:class-review-flow-complete";
 
 export function emitClassReviewFlowComplete(bookingId: string): void {
-  window.dispatchEvent(
-    new CustomEvent(CLASS_REVIEW_FLOW_COMPLETE, { detail: { bookingId } }),
-  );
+  window.dispatchEvent(new CustomEvent(CLASS_REVIEW_FLOW_COMPLETE, { detail: { bookingId } }));
 }
 
 /** Member-only post-class prompts — never for staff/admin roles (incl. front-desk check-in tests). */
@@ -77,12 +75,16 @@ export type PendingClassReview = {
   endsAt: string;
 };
 
-/** Most recently ended attended booking without a review (within prompt window). */
+/**
+ * The member's very last attended class (ended within the prompt window), if it hasn't been
+ * reviewed or dismissed. Never falls back to an older class.
+ */
 export async function fetchPendingClassReview(
   profileId: string,
 ): Promise<PendingClassReview | null> {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
+  const windowStartIso = new Date(nowMs - CLASS_REVIEW_PROMPT_WINDOW_MS).toISOString();
 
   const { data: bookings, error } = await supabase
     .from("bookings")
@@ -90,12 +92,13 @@ export async function fetchPendingClassReview(
       `
       id,
       class_id,
-      classes ( name, ends_at, guide_name )
+      classes!inner ( name, ends_at, guide_name )
     `,
     )
     .eq("profile_id", profileId)
     .eq("status", "attended")
-    .order("checked_in_at", { ascending: false })
+    .gte("classes.ends_at", windowStartIso)
+    .lte("classes.ends_at", nowIso)
     .limit(20);
 
   if (error) {
@@ -124,6 +127,9 @@ export async function fetchPendingClassReview(
   }
 
   if (candidates.length === 0) return null;
+  // Only the latest class counts: if it's reviewed or dismissed, don't ask about older ones.
+  candidates.sort((a, b) => b.endsAt.localeCompare(a.endsAt));
+  candidates.splice(1);
 
   const bookingIds = candidates.map((c) => c.bookingId);
   const { data: reviews, error: revErr } = await supabase
@@ -136,7 +142,9 @@ export async function fetchPendingClassReview(
     return null;
   }
 
-  const reviewed = new Set((reviews ?? []).map((r) => String((r as { booking_id: string }).booking_id)));
+  const reviewed = new Set(
+    (reviews ?? []).map((r) => String((r as { booking_id: string }).booking_id)),
+  );
   const pending = candidates.find(
     (c) => !reviewed.has(c.bookingId) && !reviewDismissed(c.bookingId),
   );

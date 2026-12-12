@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { trackPurchase, trackSchedule } from "@/lib/metaPixel";
 import { userCreditCoversClassType } from "@/lib/allowedClassTypes";
 import { useEffect, useState } from "react";
@@ -46,7 +47,11 @@ const CREDIT_POLL_INTERVAL_MS = 2000;
 const CREDIT_POLL_TIMEOUT_MS = 40000;
 const CREDIT_RECENT_WINDOW_MS = 60 * 60 * 1000;
 
-type CreditRow = { id: string; is_unlimited: boolean | null; amount_paid_zar?: number | string | null };
+type CreditRow = {
+  id: string;
+  is_unlimited: boolean | null;
+  amount_paid_zar?: number | string | null;
+};
 
 /** Polls `user_credits` until the webhook-created credit for this pack appears, or times out. */
 async function waitForPackCredits(args: {
@@ -131,7 +136,10 @@ function PaymentSuccessPage() {
       if (classInviteId && profileId) {
         if (user.id !== profileId) {
           if (!cancelled) {
-            setState({ status: "error", message: "This payment is linked to a different account." });
+            setState({
+              status: "error",
+              message: "This payment is linked to a different account.",
+            });
           }
           return;
         }
@@ -201,17 +209,28 @@ function PaymentSuccessPage() {
 
       // Meta Pixel: the amount Yoco charged, once per purchase.
       const paidZar = credits.reduce((sum, c) => sum + (Number(c.amount_paid_zar) || 0), 0);
-      trackPurchase(credits.map((c) => c.id).sort().join(","), paidZar);
+      trackPurchase(
+        credits
+          .map((c) => c.id)
+          .sort()
+          .join(","),
+        paidZar,
+      );
 
       if (classId && autoBook) {
         // A pack with several parts (e.g. Reformer + Wellzone): book with the part that covers this class.
-        const { data: clsRow } = await supabase.from("classes").select("class_type").eq("id", classId).maybeSingle();
+        const { data: clsRow } = await supabase
+          .from("classes")
+          .select("class_type")
+          .eq("id", classId)
+          .maybeSingle();
         const clsType = String((clsRow as { class_type?: string } | null)?.class_type ?? "");
         const match = clsType
           ? credits.find((c) =>
               userCreditCoversClassType({
                 category: (c as { category?: string | null }).category ?? null,
-                allowed_class_types: (c as { allowed_class_types?: string[] | null }).allowed_class_types ?? null,
+                allowed_class_types:
+                  (c as { allowed_class_types?: string[] | null }).allowed_class_types ?? null,
                 classType: clsType,
               }),
             )
@@ -233,6 +252,10 @@ function PaymentSuccessPage() {
         }
         trackSchedule();
         if (!cancelled) {
+          toast.success("Your spot is confirmed", {
+            description: booked.className,
+            duration: 8000,
+          });
           setState({
             status: "success_class_booked",
             productName: p.name,
@@ -330,7 +353,7 @@ function PaymentSuccessPage() {
         ) : state.status === "success_class_booked" ? (
           <>
             <h1 className="mt-8 font-display text-2xl font-bold leading-snug tracking-tight text-[#3d4f36] dark:text-foreground">
-              You&apos;re booked!
+              Your spot is confirmed
             </h1>
             <p className="mt-4 text-sm text-muted-foreground">
               <span className="font-semibold text-foreground">{state.className}</span> is confirmed.
@@ -367,11 +390,11 @@ function PaymentSuccessPage() {
           </Link>
         ) : (
           <Link
-            to="/schedule"
+            to="/bookings"
             className="mt-10 inline-flex items-center justify-center gap-2 rounded-full bg-[#4a6b3c] px-8 py-3.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 dark:bg-primary dark:text-primary-foreground"
           >
             <CalendarDays className="h-4 w-4" />
-            View schedule
+            View my bookings
           </Link>
         )}
       </div>
