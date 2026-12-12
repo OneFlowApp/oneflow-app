@@ -1,7 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { trackPurchase, trackSchedule } from "@/lib/metaPixel";
-import { userCreditCoversClassType } from "@/lib/allowedClassTypes";
+import {
+  bookingConfirmationTemplateForClassType,
+  userCreditCoversClassType,
+} from "@/lib/allowedClassTypes";
+import { bookingConfirmationEmailData } from "@/lib/bookingConfirmationEmail";
+import { classTitle } from "@/lib/classTitle";
 import { useEffect, useState } from "react";
 import { CalendarDays, Check, Loader2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -84,13 +89,22 @@ async function autoBookClassAfterTicketPurchase(args: {
 }): Promise<{ ok: true; className: string } | { ok: false; message: string }> {
   const { data: cls, error: classErr } = await supabase
     .from("classes")
-    .select("name")
+    .select("name, title_override, class_type, class_type_id, starts_at, guide_name, location")
     .eq("id", args.classId)
     .maybeSingle();
   if (classErr || !cls) {
     return { ok: false, message: "Could not find that class to complete your booking." };
   }
-  const className = String((cls as { name?: string }).name ?? "your class");
+  const c = cls as {
+    name?: string | null;
+    title_override?: string | null;
+    class_type?: string | null;
+    class_type_id?: string | null;
+    starts_at?: string | null;
+    guide_name?: string | null;
+    location?: string | null;
+  };
+  const className = classTitle(c) || String(c.name ?? "your class");
 
   const { error: bookErr } = await supabase.from("bookings").insert({
     profile_id: args.profileId,
@@ -109,6 +123,29 @@ async function autoBookClassAfterTicketPurchase(args: {
       return { ok: true, className };
     }
     return { ok: false, message: bookErr.message ?? "Could not complete your booking." };
+  }
+
+  // Same confirmation email as booking from the schedule. Best effort: the booking stands either way.
+  try {
+    const u = await getUser();
+    if (u?.email && c.starts_at) {
+      await supabase.functions.invoke("send-email", {
+        body: {
+          to: u.email,
+          template: bookingConfirmationTemplateForClassType(c.class_type),
+          data: bookingConfirmationEmailData({
+            className,
+            startsAtIso: c.starts_at,
+            guideName: c.guide_name ?? null,
+            location: c.location ?? null,
+            matAddon: false,
+            towelAddon: false,
+          }),
+        },
+      });
+    }
+  } catch (err) {
+    console.error("[payment.success] booking confirmation email failed", err);
   }
   return { ok: true, className };
 }
@@ -253,7 +290,7 @@ function PaymentSuccessPage() {
         trackSchedule();
         if (!cancelled) {
           toast.success("Your spot is confirmed", {
-            description: booked.className,
+            description: `${booked.className}. A confirmation email is on its way (check your spam).`,
             duration: 8000,
           });
           setState({

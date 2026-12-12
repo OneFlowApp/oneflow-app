@@ -445,7 +445,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
     toast.success(bookedUnpaid ? "Booked, not paid yet" : "Booking confirmed!", {
       description: bookedUnpaid
         ? `${classTitle(session)} · ${dateLine} at ${timeLine}. Load a pass to pay for it.`
-        : `${classTitle(session)} · ${dateLine} at ${timeLine}`,
+        : `${classTitle(session)} · ${dateLine} at ${timeLine}. A confirmation email is on its way (check your spam).`,
       action: {
         label: "Add to calendar",
         onClick: () =>
