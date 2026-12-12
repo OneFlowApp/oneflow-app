@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { trackSchedule } from "@/lib/metaPixel";
 import { addClassToCalendar } from "@/lib/addToCalendar";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Clock, MapPin, Users, Sparkles, UserPlus, Loader2, X } from "lucide-react";
 import { GuideCardSheet } from "@/components/GuideCardSheet";
 import { toast } from "sonner";
@@ -108,6 +108,7 @@ function friendInitials(f: FriendOption): string {
 
 export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }: Props) {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { data: sheetData } = useBookingSheetData(user?.id, user?.email, session, open);
   // Subscribe so a class-type rename repaints the sheet title.
   const { catalog } = useClassCatalog();
@@ -440,8 +441,11 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
 
     await afterBookingConfirmed(booking.id as string);
 
-    toast.success("Booking confirmed!", {
-      description: `${classTitle(session)} · ${dateLine} at ${timeLine}`,
+    const bookedUnpaid = (booking as { unpaid?: boolean | null }).unpaid === true;
+    toast.success(bookedUnpaid ? "Booked, not paid yet" : "Booking confirmed!", {
+      description: bookedUnpaid
+        ? `${classTitle(session)} · ${dateLine} at ${timeLine}. Load a pass to pay for it.`
+        : `${classTitle(session)} · ${dateLine} at ${timeLine}. A confirmation email is on its way (check your spam).`,
       action: {
         label: "Add to calendar",
         onClick: () =>
@@ -590,7 +594,10 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
       });
       setWaitlistEntry(entry);
       toast.success("You're on the waitlist", {
-        description: "We'll book you in and email if a spot opens up.",
+        description:
+          "We'll book you in and email if a spot opens up. You'll find it under My Bookings.",
+        duration: 8000,
+        action: { label: "My Bookings", onClick: () => void navigate({ to: "/bookings" }) },
       });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not join waitlist");
@@ -668,10 +675,14 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
       data: finData,
     });
     if (finErr) {
-      toast.error(await edgeFunctionErrorMessage(finErr, finData, "Invite created but email failed."));
+      toast.error(
+        await edgeFunctionErrorMessage(finErr, finData, "Invite created but email failed."),
+      );
     } else {
       toast.success("Invite sent", {
-        description: `Emailed ${email}.`,
+        description: `Emailed ${email}. Follow it under My Bookings → Invites you sent.`,
+        duration: 8000,
+        action: { label: "See invites", onClick: () => void navigate({ to: "/bookings" }) },
       });
     }
     setInviteBusy(false);
@@ -764,10 +775,15 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
       body: { class_invite_id: inviteId, after_payment: false },
     });
     if (finErr) {
-      toast.error(await edgeFunctionErrorMessage(finErr, null, "Invite created but notification failed."));
+      toast.error(
+        await edgeFunctionErrorMessage(finErr, null, "Invite created but notification failed."),
+      );
     } else {
       toast.success("Invite sent", {
-        description: "Your friend was notified by email and in the app.",
+        description:
+          "Your friend was notified by email and in the app. Follow it under My Bookings → Invites you sent.",
+        duration: 8000,
+        action: { label: "See invites", onClick: () => void navigate({ to: "/bookings" }) },
       });
     }
     setInviteBusy(false);
@@ -981,7 +997,11 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
                 ) : (
                   <div className="rounded-2xl border border-dashed border-border bg-card p-4 text-center text-sm text-muted-foreground">
                     No eligible credits for this class.{" "}
-                    <Link to="/pricing" search={{ class_id: session.id }} className="text-primary underline">
+                    <Link
+                      to="/pricing"
+                      search={{ class_id: session.id }}
+                      className="text-primary underline"
+                    >
                       Buy a pass
                     </Link>
                   </div>

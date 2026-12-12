@@ -1,6 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { trackPurchase, trackSchedule } from "@/lib/metaPixel";
-import { userCreditCoversClassType } from "@/lib/allowedClassTypes";
+import {
+  bookingConfirmationTemplateForClassType,
+  userCreditCoversClassType,
+} from "@/lib/allowedClassTypes";
+import { bookingConfirmationEmailData } from "@/lib/bookingConfirmationEmail";
+import { classTitle } from "@/lib/classTitle";
 import { useEffect, useState } from "react";
 import { CalendarDays, Check, Loader2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -46,7 +52,11 @@ const CREDIT_POLL_INTERVAL_MS = 2000;
 const CREDIT_POLL_TIMEOUT_MS = 40000;
 const CREDIT_RECENT_WINDOW_MS = 60 * 60 * 1000;
 
-type CreditRow = { id: string; is_unlimited: boolean | null; amount_paid_zar?: number | string | null };
+type CreditRow = {
+  id: string;
+  is_unlimited: boolean | null;
+  amount_paid_zar?: number | string | null;
+};
 
 /** Polls `user_credits` until the webhook-created credit for this pack appears, or times out. */
 async function waitForPackCredits(args: {
@@ -79,13 +89,22 @@ async function autoBookClassAfterTicketPurchase(args: {
 }): Promise<{ ok: true; className: string } | { ok: false; message: string }> {
   const { data: cls, error: classErr } = await supabase
     .from("classes")
-    .select("name")
+    .select("name, title_override, class_type, class_type_id, starts_at, guide_name, location")
     .eq("id", args.classId)
     .maybeSingle();
   if (classErr || !cls) {
     return { ok: false, message: "Could not find that class to complete your booking." };
   }
-  const className = String((cls as { name?: string }).name ?? "your class");
+  const c = cls as {
+    name?: string | null;
+    title_override?: string | null;
+    class_type?: string | null;
+    class_type_id?: string | null;
+    starts_at?: string | null;
+    guide_name?: string | null;
+    location?: string | null;
+  };
+  const className = classTitle(c) || String(c.name ?? "your class");
 
   const { error: bookErr } = await supabase.from("bookings").insert({
     profile_id: args.profileId,
@@ -104,6 +123,29 @@ async function autoBookClassAfterTicketPurchase(args: {
       return { ok: true, className };
     }
     return { ok: false, message: bookErr.message ?? "Could not complete your booking." };
+  }
+
+  // Same confirmation email as booking from the schedule. Best effort: the booking stands either way.
+  try {
+    const u = await getUser();
+    if (u?.email && c.starts_at) {
+      await supabase.functions.invoke("send-email", {
+        body: {
+          to: u.email,
+          template: bookingConfirmationTemplateForClassType(c.class_type),
+          data: bookingConfirmationEmailData({
+            className,
+            startsAtIso: c.starts_at,
+            guideName: c.guide_name ?? null,
+            location: c.location ?? null,
+            matAddon: false,
+            towelAddon: false,
+          }),
+        },
+      });
+    }
+  } catch (err) {
+    console.error("[payment.success] booking confirmation email failed", err);
   }
   return { ok: true, className };
 }
@@ -131,7 +173,10 @@ function PaymentSuccessPage() {
       if (classInviteId && profileId) {
         if (user.id !== profileId) {
           if (!cancelled) {
-            setState({ status: "error", message: "This payment is linked to a different account." });
+            setState({
+              status: "error",
+              message: "This payment is linked to a different account.",
+            });
           }
           return;
         }
@@ -201,17 +246,28 @@ function PaymentSuccessPage() {
 
       // Meta Pixel: the amount Yoco charged, once per purchase.
       const paidZar = credits.reduce((sum, c) => sum + (Number(c.amount_paid_zar) || 0), 0);
-      trackPurchase(credits.map((c) => c.id).sort().join(","), paidZar);
+      trackPurchase(
+        credits
+          .map((c) => c.id)
+          .sort()
+          .join(","),
+        paidZar,
+      );
 
       if (classId && autoBook) {
         // A pack with several parts (e.g. Reformer + Wellzone): book with the part that covers this class.
-        const { data: clsRow } = await supabase.from("classes").select("class_type").eq("id", classId).maybeSingle();
+        const { data: clsRow } = await supabase
+          .from("classes")
+          .select("class_type")
+          .eq("id", classId)
+          .maybeSingle();
         const clsType = String((clsRow as { class_type?: string } | null)?.class_type ?? "");
         const match = clsType
           ? credits.find((c) =>
               userCreditCoversClassType({
                 category: (c as { category?: string | null }).category ?? null,
-                allowed_class_types: (c as { allowed_class_types?: string[] | null }).allowed_class_types ?? null,
+                allowed_class_types:
+                  (c as { allowed_class_types?: string[] | null }).allowed_class_types ?? null,
                 classType: clsType,
               }),
             )
@@ -233,6 +289,10 @@ function PaymentSuccessPage() {
         }
         trackSchedule();
         if (!cancelled) {
+          toast.success("Your spot is confirmed", {
+            description: `${booked.className}. A confirmation email is on its way (check your spam).`,
+            duration: 8000,
+          });
           setState({
             status: "success_class_booked",
             productName: p.name,
@@ -330,7 +390,7 @@ function PaymentSuccessPage() {
         ) : state.status === "success_class_booked" ? (
           <>
             <h1 className="mt-8 font-display text-2xl font-bold leading-snug tracking-tight text-[#3d4f36] dark:text-foreground">
-              You&apos;re booked!
+              Your spot is confirmed
             </h1>
             <p className="mt-4 text-sm text-muted-foreground">
               <span className="font-semibold text-foreground">{state.className}</span> is confirmed.
@@ -367,11 +427,11 @@ function PaymentSuccessPage() {
           </Link>
         ) : (
           <Link
-            to="/schedule"
+            to="/bookings"
             className="mt-10 inline-flex items-center justify-center gap-2 rounded-full bg-[#4a6b3c] px-8 py-3.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 dark:bg-primary dark:text-primary-foreground"
           >
             <CalendarDays className="h-4 w-4" />
-            View schedule
+            View my bookings
           </Link>
         )}
       </div>
