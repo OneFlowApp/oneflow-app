@@ -303,7 +303,9 @@ export function AssignPackageDialog({
   const [customClassTypes, setCustomClassTypes] = useState<string[]>([]);
   const [customNote, setCustomNote] = useState("");
   // Custom package contents use the same access groups as Admin → Products.
-  const [accessGroups, setAccessGroups] = useState<{ id: string; name: string; class_types: string[] }[]>([]);
+  const [accessGroups, setAccessGroups] = useState<
+    { id: string; name: string; class_types: string[] }[]
+  >([]);
   const [customGroupIds, setCustomGroupIds] = useState<string[]>([]);
   const [saveAsProduct, setSaveAsProduct] = useState(false);
 
@@ -418,7 +420,7 @@ export function AssignPackageDialog({
       let query = supabase
         .from("products")
         .select(
-          "id, name, credit_count, category, validity_days, allowed_class_types, is_addon, is_active, pricing_section_id, access_scope",
+          "id, name, credit_count, category, validity_days, allowed_class_types, is_addon, is_active, pricing_section_id, access_scope, price_zar",
         )
         // Staff packs and saved custom packages are switched off for sale but still assignable.
         .order("sort_order", { ascending: true })
@@ -444,7 +446,8 @@ export function AssignPackageDialog({
             validity_days: raw.validity_days == null ? null : Number(raw.validity_days),
             allowed_class_types: normalizeClassTypes(raw.allowed_class_types),
             is_active: raw.is_active !== false,
-            pricing_section_id: raw.pricing_section_id == null ? null : String(raw.pricing_section_id),
+            pricing_section_id:
+              raw.pricing_section_id == null ? null : String(raw.pricing_section_id),
             access_scope: raw.access_scope == null ? null : String(raw.access_scope),
           })),
         );
@@ -482,7 +485,9 @@ export function AssignPackageDialog({
   /** Sections that have at least one product, in the Products page order. */
   const existingCategoryOptions = useMemo(() => {
     const used = new Set(products.map(sectionKeyOf));
-    const opts = sections.filter((x) => used.has(x.id)).map((x) => ({ value: x.id, label: x.name }));
+    const opts = sections
+      .filter((x) => used.has(x.id))
+      .map((x) => ({ value: x.id, label: x.name }));
     if (used.has(NO_SECTION)) opts.push({ value: NO_SECTION, label: "No section" });
     return opts;
   }, [products, sections, sectionKeyOf]);
@@ -495,7 +500,9 @@ export function AssignPackageDialog({
   }, [products, existingCategory, sectionKeyOf]);
 
   // The parts set up for the chosen pack in Admin → Products (what will actually be assigned).
-  const [selectedAllowances, setSelectedAllowances] = useState<{ label: string | null; credits: number | null }[]>([]);
+  const [selectedAllowances, setSelectedAllowances] = useState<
+    { label: string | null; credits: number | null }[]
+  >([]);
   useEffect(() => {
     let cancelled = false;
     if (!selectedProductId) {
@@ -510,9 +517,13 @@ export function AssignPackageDialog({
       .then(({ data }) => {
         if (cancelled) return;
         setSelectedAllowances(
-          ((data ?? []) as { label: string | null; credits: number | null; class_types: string[] | null }[]).filter(
-            (a) => (a.class_types ?? []).length > 0,
-          ),
+          (
+            (data ?? []) as {
+              label: string | null;
+              credits: number | null;
+              class_types: string[] | null;
+            }[]
+          ).filter((a) => (a.class_types ?? []).length > 0),
         );
       });
     return () => {
@@ -526,8 +537,7 @@ export function AssignPackageDialog({
   );
 
   const isBundleAssign = Boolean(
-    selectedProduct &&
-      isMultiCreditBundleProduct(selectedProduct.id, selectedProduct.name),
+    selectedProduct && isMultiCreditBundleProduct(selectedProduct.id, selectedProduct.name),
   );
 
   const resolvedAssignPeriod = useMemo(
@@ -570,6 +580,9 @@ export function AssignPackageDialog({
     if (!product) return;
     const start = todayCreditDateInput();
     setAssignStartDate(start);
+    // Amount paid starts at the selected item's price; the desk can change it.
+    const price = Number((product as { price_zar?: number | string | null }).price_zar ?? 0);
+    setPayAmount(Number.isFinite(price) && price > 0 ? String(price) : "");
     setAssignEndDate(
       product.validity_days && product.validity_days > 0
         ? addDaysToCreditDateInput(start, product.validity_days)
@@ -624,7 +637,9 @@ export function AssignPackageDialog({
       if (extra.unlimited || accessOnly) continue;
       const n = Math.trunc(Number(extra.credits));
       if (!Number.isFinite(n) || n < 1) {
-        toast.error(`Enter at least 1 credit for extra ${BUNDLE_COMPONENT_OPTIONS.find((o) => o.value === extra.kind)?.label ?? extra.kind}.`);
+        toast.error(
+          `Enter at least 1 credit for extra ${BUNDLE_COMPONENT_OPTIONS.find((o) => o.value === extra.kind)?.label ?? extra.kind}.`,
+        );
         return false;
       }
     }
@@ -695,7 +710,8 @@ export function AssignPackageDialog({
     const bothStudios =
       product.access_scope === "open_access" || withBothStudios || /seeker/i.test(product.name);
     // Upgrade ticked on a pack that isn't both-studio already: record its payment separately.
-    const recordUpgrade = withBothStudios && product.access_scope !== "open_access" && !/seeker/i.test(product.name);
+    const recordUpgrade =
+      withBothStudios && product.access_scope !== "open_access" && !/seeker/i.test(product.name);
     const upgradeZar = Number(upgradeAmount.replace(",", "."));
     if (recordUpgrade && upgradeWhere !== "none" && !(upgradeZar > 0)) {
       toast.error("Enter the amount paid for the upgrade to both studios.");
@@ -741,11 +757,13 @@ export function AssignPackageDialog({
       .select("label, class_types, credits, sort_order")
       .eq("product_id", product.id)
       .order("sort_order", { ascending: true });
-    const allowances = ((allowanceData ?? []) as {
-      label: string | null;
-      class_types: string[] | null;
-      credits: number | null;
-    }[]).filter((x) => (x.class_types ?? []).length > 0);
+    const allowances = (
+      (allowanceData ?? []) as {
+        label: string | null;
+        class_types: string[] | null;
+        credits: number | null;
+      }[]
+    ).filter((x) => (x.class_types ?? []).length > 0);
 
     for (const t of assignees) {
       if (!isUuidProfileId(t.profileId)) {
@@ -768,43 +786,51 @@ export function AssignPackageDialog({
       }
       // Packs set up in Admin → Products: one balance per included item, exactly as an online purchase.
       // (The old built-in pack rules added extra parts on top, which doubled or tripled packs like The Seeker.)
-      const baseCreditRows = allowances.length > 0
-        ? allowances.map((al) => {
-            const c = Math.max(1, Math.trunc(Number(al.credits) || 1));
-            const unl = c >= UNLIMITED_PRODUCT_THRESHOLD;
-            return {
-              profile_id: t.profileId,
-              product_id: product.id,
-              product_name:
-                allowances.length > 1 ? `${product.name} - ${al.label?.trim() || "Included"}` : product.name,
+      const baseCreditRows =
+        allowances.length > 0
+          ? allowances.map((al) => {
+              const c = Math.max(1, Math.trunc(Number(al.credits) || 1));
+              const unl = c >= UNLIMITED_PRODUCT_THRESHOLD;
+              return {
+                profile_id: t.profileId,
+                product_id: product.id,
+                product_name:
+                  allowances.length > 1
+                    ? `${product.name} - ${al.label?.trim() || "Included"}`
+                    : product.name,
+                category: product.category || "yoga",
+                allowed_class_types: al.class_types ?? [],
+                credits_total: c,
+                credits_remaining: c,
+                is_unlimited: unl,
+                expires_at: expiresAt,
+                yoco_payment_id: "manual_assignment",
+                mat_access: false,
+                towel_access: false,
+                purchased_at: purchasedAt,
+              };
+            })
+          : buildProductCreditRows({
+              productName: product.name,
+              profileId: t.profileId,
+              productId: product.id,
+              expiresAt,
+              paymentId: "manual_assignment",
+              purchasedAt,
               category: product.category || "yoga",
-              allowed_class_types: al.class_types ?? [],
-              credits_total: c,
-              credits_remaining: c,
-              is_unlimited: unl,
-              expires_at: expiresAt,
-              yoco_payment_id: "manual_assignment",
-              mat_access: false,
-              towel_access: false,
-              purchased_at: purchasedAt,
-            };
-          })
-        : buildProductCreditRows({
-        productName: product.name,
-        profileId: t.profileId,
-        productId: product.id,
+              allowedClassTypes: product.allowed_class_types?.length
+                ? product.allowed_class_types
+                : [...defaultAllowedClassTypesForCreditCategory(product.category)],
+              creditsTotal: total,
+              creditsRemaining: total,
+              isUnlimited,
+            });
+      const extraCreditRows = buildBundleExtraInsertRows(
+        product,
+        t.profileId,
         expiresAt,
-        paymentId: "manual_assignment",
         purchasedAt,
-        category: product.category || "yoga",
-        allowedClassTypes: product.allowed_class_types?.length
-          ? product.allowed_class_types
-          : [...defaultAllowedClassTypesForCreditCategory(product.category)],
-        creditsTotal: total,
-        creditsRemaining: total,
-        isUnlimited,
-      });
-      const extraCreditRows = buildBundleExtraInsertRows(product, t.profileId, expiresAt, purchasedAt);
+      );
       // Payment place, amount and studio access, so manual sales show in reports like online ones.
       const creditRows = [...baseCreditRows, ...extraCreditRows].map((r, i) => ({
         ...r,
@@ -858,7 +884,9 @@ export function AssignPackageDialog({
               payWhere === "none"
                 ? "No payment recorded"
                 : `R${paidZar.toFixed(2)} ${payWhere === "green_point" ? "at De Waterkant" : "at the Longkloof desk"}`,
-            Expires: insertedRows[0]?.expires_at ? String(insertedRows[0].expires_at).slice(0, 10) : "",
+            Expires: insertedRows[0]?.expires_at
+              ? String(insertedRows[0].expires_at).slice(0, 10)
+              : "",
           },
         );
       }
@@ -957,7 +985,9 @@ export function AssignPackageDialog({
         .select("id")
         .single();
       if (prodErr || !prod) {
-        toast.error(`Could not save the package: ${supabaseErrorMessage(prodErr, "please try again")}`);
+        toast.error(
+          `Could not save the package: ${supabaseErrorMessage(prodErr, "please try again")}`,
+        );
         setSubmitting(false);
         return;
       }
@@ -971,7 +1001,9 @@ export function AssignPackageDialog({
       });
       if (allowErr) {
         await supabase.from("products").delete().eq("id", savedProductId);
-        toast.error(`Could not save the package: ${supabaseErrorMessage(allowErr, "please try again")}`);
+        toast.error(
+          `Could not save the package: ${supabaseErrorMessage(allowErr, "please try again")}`,
+        );
         setSubmitting(false);
         return;
       }
@@ -1316,7 +1348,8 @@ export function AssignPackageDialog({
                 <div className="space-y-3 rounded-lg border border-border p-3">
                   <Label>Where was this pass paid for?</Label>
                   <p className="-mt-1 text-xs text-muted-foreground">
-                    The pass gives them access. Only money taken at Longkloof counts as Longkloof revenue.
+                    The pass gives them access. Only money taken at Longkloof counts as Longkloof
+                    revenue.
                   </p>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {(
@@ -1370,12 +1403,17 @@ export function AssignPackageDialog({
                   ) : (
                     <div className="space-y-2">
                       <label className="flex items-center gap-2 text-sm">
-                        <Checkbox checked={withBothStudios} onCheckedChange={(c) => setWithBothStudios(c === true)} />
+                        <Checkbox
+                          checked={withBothStudios}
+                          onCheckedChange={(c) => setWithBothStudios(c === true)}
+                        />
                         Add the upgrade: Access to: Longkloof &amp; Green Point
                       </label>
                       {withBothStudios ? (
                         <div className="space-y-2 rounded-md border border-dashed border-border p-2">
-                          <p className="text-xs font-medium">Upgrade paid (separate from the pass)</p>
+                          <p className="text-xs font-medium">
+                            Upgrade paid (separate from the pass)
+                          </p>
                           <div className="grid gap-2 sm:grid-cols-3">
                             {(
                               [
@@ -1419,14 +1457,20 @@ export function AssignPackageDialog({
                         {selectedAllowances.length > 0
                           ? selectedAllowances.map((a, i) => (
                               <li key={`${a.label}-${i}`}>
-                                <span className="font-medium text-foreground">{a.label?.trim() || "Included"}</span>
+                                <span className="font-medium text-foreground">
+                                  {a.label?.trim() || "Included"}
+                                </span>
                                 {" · "}
-                                {Number(a.credits) >= UNLIMITED_PRODUCT_THRESHOLD ? "Unlimited" : `${a.credits} credits`}
+                                {Number(a.credits) >= UNLIMITED_PRODUCT_THRESHOLD
+                                  ? "Unlimited"
+                                  : `${a.credits} credits`}
                               </li>
                             ))
                           : bundlePreviewRows.map((row) => (
                               <li key={row.product_name}>
-                                <span className="font-medium text-foreground">{row.product_name}</span>
+                                <span className="font-medium text-foreground">
+                                  {row.product_name}
+                                </span>
                                 {" · "}
                                 {bundleRowSummary(row)}
                               </li>
@@ -1473,9 +1517,7 @@ export function AssignPackageDialog({
                                               ...row,
                                               kind,
                                               unlimited:
-                                                kind === "mat" ||
-                                                kind === "towel" ||
-                                                row.unlimited,
+                                                kind === "mat" || kind === "towel" || row.unlimited,
                                             }
                                           : row,
                                       ),
@@ -1598,19 +1640,25 @@ export function AssignPackageDialog({
                 <div className="grid gap-2">
                   <Label>What's included</Label>
                   <p className="text-xs text-muted-foreground">
-                    Tick the access groups this package covers. Ticked groups share one pool of sessions.
+                    Tick the access groups this package covers. Ticked groups share one pool of
+                    sessions.
                   </p>
                   <div className="grid grid-cols-1 gap-2 rounded-lg border border-border p-3 sm:grid-cols-2">
                     {accessGroups.length === 0 ? (
                       <p className="text-xs text-muted-foreground">Loading access groups…</p>
                     ) : (
                       accessGroups.map((g) => (
-                        <label key={g.id} className="flex cursor-pointer items-center gap-2 text-sm">
+                        <label
+                          key={g.id}
+                          className="flex cursor-pointer items-center gap-2 text-sm"
+                        >
                           <Checkbox
                             checked={customGroupIds.includes(g.id)}
                             onCheckedChange={(c) =>
                               setCustomGroupIds((prev) =>
-                                c === true ? [...new Set([...prev, g.id])] : prev.filter((x) => x !== g.id),
+                                c === true
+                                  ? [...new Set([...prev, g.id])]
+                                  : prev.filter((x) => x !== g.id),
                               )
                             }
                           />
