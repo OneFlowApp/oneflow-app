@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { Check, Loader2, Search, User, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,10 @@ import { formatStudioDateTime } from "@/lib/timezone";
 import { edgeFunctionErrorMessage, supabaseErrorMessage } from "@/lib/supabaseErrors";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth";
-import { AssignPackageDialog, type AssignPackageTarget } from "@/components/admin/AssignPackageDialog";
+import {
+  AssignPackageDialog,
+  type AssignPackageTarget,
+} from "@/components/admin/AssignPackageDialog";
 import { canSeeMemberPrivateDetails, effectiveRole } from "@/lib/roleAccess";
 
 const SAGE = "#a3b693";
@@ -176,40 +179,18 @@ export function WalkInSheet({
     name: string;
     email: string | null;
   } | null>(null);
-  const [payWhere, setPayWhere] = useState("Card at Longkloof desk");
-  const [payAmount, setPayAmount] = useState("");
-  const [paySaving, setPaySaving] = useState(false);
+  // Set once a pass is loaded, so closing the pass dialog afterwards doesn't say "Not paid yet".
+  const passLoadedRef = useRef(false);
   const [assignFor, setAssignFor] = useState<AssignPackageTarget | null>(null);
-  const canLoadPass = effectiveRole(viewer) !== "guide";
+  // Desk, guides and management can all load passes (since 10 Dec).
+  const canLoadPass = true;
 
   const finishPayStep = (message?: string) => {
     if (message) toast.success(message);
     setPayStep(null);
-    setPayAmount("");
     setAssignFor(null);
     onOpenChange(false);
     onDone();
-  };
-
-  const markClassPaid = async () => {
-    if (!payStep) return;
-    const amount = Number(payAmount.replace(",", ".").trim());
-    if (!payAmount.trim() || !Number.isFinite(amount) || amount < 0) {
-      toast.error("Enter the amount they paid, in rand.");
-      return;
-    }
-    setPaySaving(true);
-    const { error } = await supabase.rpc("mark_booking_paid", {
-      p_booking_id: payStep.bookingId,
-      p_paid_where: payWhere,
-      p_amount: amount,
-    });
-    setPaySaving(false);
-    if (error) {
-      toast.error(supabaseErrorMessage(error, "Could not record the payment"));
-      return;
-    }
-    finishPayStep(`${payStep.name} paid R${amount.toLocaleString("en-ZA")}`);
   };
 
   useEffect(() => {
@@ -384,7 +365,7 @@ export function WalkInSheet({
       });
 
       setCredits(eligible);
-      setPaymentChoice(eligible[0]?.id ?? "cash");
+      setPaymentChoice(eligible[0]?.id ?? "unpaid");
       setLoadingCredits(false);
     })();
 
@@ -554,11 +535,19 @@ export function WalkInSheet({
       );
       setSaving(false);
       // Not paid yet: go straight to taking payment instead of leaving it for later.
-      const paidProfileId = (data as { profile_id?: string }).profile_id ?? selectedMember?.id ?? null;
+      const paidProfileId =
+        (data as { profile_id?: string }).profile_id ?? selectedMember?.id ?? null;
       if (markUnpaid && result.booking_id && paidProfileId) {
-        setPayWhere("Card at Longkloof desk");
-        setPayAmount("");
-        setPayStep({ bookingId: result.booking_id, profileId: paidProfileId, name: displayName, email: emailForConfirm });
+        passLoadedRef.current = false;
+        setPayStep({
+          bookingId: result.booking_id,
+          profileId: paidProfileId,
+          name: displayName,
+          email: emailForConfirm,
+        });
+        if (canLoadPass) {
+          setAssignFor({ profileId: paidProfileId, displayName, email: emailForConfirm });
+        }
         return;
       }
       onOpenChange(false);
@@ -593,55 +582,25 @@ export function WalkInSheet({
                 <div className="rounded-xl border border-[#d4af37]/50 bg-[#d4af37]/10 p-3">
                   <p className="text-sm font-semibold">Buying a pass?</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Load it now. If it covers this class, the class comes off the pass and it's paid.
+                    Load it now. If it covers this class, the class comes off the pass and it's
+                    paid.
                   </p>
                   <Button
                     type="button"
                     className="mt-2 text-white hover:opacity-90"
                     style={{ backgroundColor: SAGE }}
                     onClick={() =>
-                      setAssignFor({ profileId: payStep.profileId, displayName: payStep.name, email: payStep.email })
+                      setAssignFor({
+                        profileId: payStep.profileId,
+                        displayName: payStep.name,
+                        email: payStep.email,
+                      })
                     }
                   >
                     Load their pass
                   </Button>
                 </div>
               ) : null}
-
-              <div className="space-y-3 rounded-xl border border-border p-3">
-                <p className="text-sm font-semibold">Paying for this class only</p>
-                <div className="grid gap-2">
-                  {["Card at Longkloof desk", "Cash at Longkloof desk", "EFT", "Paid at De Waterkant"].map((w) => (
-                    <label
-                      key={w}
-                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm"
-                    >
-                      <input type="radio" name="walkin-pay-where" checked={payWhere === w} onChange={() => setPayWhere(w)} />
-                      {w}
-                    </label>
-                  ))}
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="walkin-pay-amount">Amount paid (R)</Label>
-                  <Input
-                    id="walkin-pay-amount"
-                    inputMode="decimal"
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    placeholder="e.g. 250"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  disabled={paySaving}
-                  onClick={() => void markClassPaid()}
-                  className="w-full gap-2 text-white hover:opacity-90"
-                  style={{ backgroundColor: SAGE }}
-                >
-                  {paySaving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-                  Mark as paid
-                </Button>
-              </div>
 
               <button
                 type="button"
@@ -657,12 +616,17 @@ export function WalkInSheet({
           <AssignPackageDialog
             open
             onOpenChange={(o) => {
-              if (!o) setAssignFor(null);
+              // Closed without loading a pass: the class stays Not paid yet.
+              if (!o && !passLoadedRef.current)
+                finishPayStep(`${payStep.name} is marked Not paid yet`);
             }}
             target={assignFor}
             canAssign={canLoadPass}
             includeAddons
-            onAssigned={() => finishPayStep(`Pass loaded for ${payStep.name}`)}
+            onAssigned={() => {
+              passLoadedRef.current = true;
+              finishPayStep(`Pass loaded for ${payStep.name}`);
+            }}
           />
         ) : null}
       </>
@@ -879,7 +843,7 @@ export function WalkInSheet({
               )}
               {!loadingCredits && credits.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No eligible credits for this class — will check in as cash/comp.
+                  No pass that covers this class, so they'll be added as Not paid yet.
                 </p>
               ) : null}
             </div>
@@ -940,7 +904,7 @@ export function WalkInSheet({
             ) : (
               <Check className="h-4 w-4 shrink-0" aria-hidden />
             )}
-            Check in
+            Add to class
           </Button>
         </SheetFooter>
       </SheetContent>
