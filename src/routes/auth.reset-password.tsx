@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { clearPasswordRecovery, isPasswordRecoveryPending, supabase } from "@/lib/supabase";
+import { clearPasswordRecovery, supabase } from "@/lib/supabase";
 import oneflowLogo from "@/assets/oneflow-logo.webp";
 
 export const Route = createFileRoute("/auth/reset-password")({
@@ -26,25 +26,6 @@ function readAuthTypeFromUrl(): string | null {
   );
   const queryParams = new URLSearchParams(window.location.search);
   return hashParams.get("type") || queryParams.get("type");
-}
-
-/** When the hash is stripped after Supabase parses the URL, JWT `amr` still includes `recovery`. */
-function isRecoveryAccessToken(accessToken: string | undefined): boolean {
-  if (!accessToken) return false;
-  try {
-    const payload = JSON.parse(
-      atob(accessToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
-    ) as { amr?: unknown };
-    return (
-      Array.isArray(payload.amr) &&
-      payload.amr.some((x) => {
-        const method = typeof x === "object" && x !== null ? (x as { method?: unknown }).method : x;
-        return String(method).toLowerCase() === "recovery";
-      })
-    );
-  } catch {
-    return false;
-  }
 }
 
 export default function ResetPasswordPage() {
@@ -100,20 +81,9 @@ export default function ResetPasswordPage() {
         return;
       }
 
-      const recoverySession =
-        hadRecoveryInUrl ||
-        sawPasswordRecovery.current ||
-        isPasswordRecoveryPending() ||
-        isRecoveryAccessToken(session.access_token);
-
-      if (!recoverySession) {
-        setGate("invalid");
-        toast.error(
-          "This link is not a valid password-reset session. Open the latest reset email, or request a new link.",
-        );
-        return;
-      }
-
+      // Any signed-in session may set a new password here. Before, a session that didn't look like a
+      // fresh reset (already signed in, or the reset marker was lost) got "not a valid password-reset
+      // session" and was stuck, though Supabase lets a signed-in member change their password anyway.
       setGate("ready");
     })();
 
