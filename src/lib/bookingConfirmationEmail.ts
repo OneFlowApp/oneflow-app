@@ -11,6 +11,8 @@ export { bookingConfirmationTemplateForClassType };
 export function bookingConfirmationEmailData(args: {
   className: string;
   startsAtIso: string;
+  /** For the add-to-calendar link; one hour is assumed without it. */
+  endsAtIso?: string | null;
   guideName?: string | null;
   location?: string | null;
   matAddon: boolean;
@@ -20,6 +22,8 @@ export function bookingConfirmationEmailData(args: {
   const time = formatStudioTime12Upper(args.startsAtIso);
   return {
     class_name: args.className,
+    starts_at: args.startsAtIso,
+    ends_at: args.endsAtIso ?? null,
     date,
     time,
     guide_name: args.guideName?.trim() || "Guide",

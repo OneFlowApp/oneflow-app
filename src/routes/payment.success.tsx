@@ -89,7 +89,9 @@ async function autoBookClassAfterTicketPurchase(args: {
 }): Promise<{ ok: true; className: string } | { ok: false; message: string }> {
   const { data: cls, error: classErr } = await supabase
     .from("classes")
-    .select("name, title_override, class_type, class_type_id, starts_at, guide_name, location")
+    .select(
+      "name, title_override, class_type, class_type_id, starts_at, ends_at, guide_name, location",
+    )
     .eq("id", args.classId)
     .maybeSingle();
   if (classErr || !cls) {
@@ -101,10 +103,62 @@ async function autoBookClassAfterTicketPurchase(args: {
     class_type?: string | null;
     class_type_id?: string | null;
     starts_at?: string | null;
+    ends_at?: string | null;
     guide_name?: string | null;
     location?: string | null;
   };
   const className = classTitle(c) || String(c.name ?? "your class");
+
+  // The payment webhook books the class itself, often before this page gets here, and uses up the
+  // single-class pass doing it. Booking again then fails with "There are no credits left on this
+  // pack", though they're in. So look first, and again after any error.
+  const alreadyBooked = async () => {
+    const { data: existing } = await supabase
+      .from("bookings")
+      .select("id")
+      .eq("profile_id", args.profileId)
+      .eq("class_id", args.classId)
+      .neq("status", "cancelled")
+      .limit(1);
+    return Boolean(existing && existing.length > 0);
+  };
+  // Same confirmation email as booking from the schedule, sent once per class even if this page
+  // is opened again. Best effort: the booking stands either way.
+  const sendConfirmationOnce = async () => {
+    const key = `oneflow:booking-email:${args.profileId}:${args.classId}`;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, "1");
+    } catch {
+      // storage unavailable: still send
+    }
+    try {
+      const u = await getUser();
+      if (u?.email && c.starts_at) {
+        await supabase.functions.invoke("send-email", {
+          body: {
+            to: u.email,
+            template: bookingConfirmationTemplateForClassType(c.class_type),
+            data: bookingConfirmationEmailData({
+              className,
+              startsAtIso: c.starts_at,
+              endsAtIso: c.ends_at ?? null,
+              guideName: c.guide_name ?? null,
+              location: c.location ?? null,
+              matAddon: false,
+              towelAddon: false,
+            }),
+          },
+        });
+      }
+    } catch (err) {
+      console.error("[payment.success] booking confirmation email failed", err);
+    }
+  };
+  if (await alreadyBooked()) {
+    await sendConfirmationOnce();
+    return { ok: true, className };
+  }
 
   const { error: bookErr } = await supabase.from("bookings").insert({
     profile_id: args.profileId,
@@ -119,34 +173,14 @@ async function autoBookClassAfterTicketPurchase(args: {
   });
 
   if (bookErr) {
-    if (bookErr.code === "23505") {
+    if (bookErr.code === "23505" || (await alreadyBooked())) {
+      await sendConfirmationOnce();
       return { ok: true, className };
     }
     return { ok: false, message: bookErr.message ?? "Could not complete your booking." };
   }
 
-  // Same confirmation email as booking from the schedule. Best effort: the booking stands either way.
-  try {
-    const u = await getUser();
-    if (u?.email && c.starts_at) {
-      await supabase.functions.invoke("send-email", {
-        body: {
-          to: u.email,
-          template: bookingConfirmationTemplateForClassType(c.class_type),
-          data: bookingConfirmationEmailData({
-            className,
-            startsAtIso: c.starts_at,
-            guideName: c.guide_name ?? null,
-            location: c.location ?? null,
-            matAddon: false,
-            towelAddon: false,
-          }),
-        },
-      });
-    }
-  } catch (err) {
-    console.error("[payment.success] booking confirmation email failed", err);
-  }
+  await sendConfirmationOnce();
   return { ok: true, className };
 }
 

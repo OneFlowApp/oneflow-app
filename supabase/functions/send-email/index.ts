@@ -122,7 +122,62 @@ function formatDateTime(value: unknown): { date: string; time: string } {
   return formatEmailDateTime(value);
 }
 
-function buildTemplate(template: TemplateName, data: Record<string, unknown> = {}) {
+/** Add-to-calendar for booking emails: a Google Calendar link, plus an .ics file (Apple, Outlook). */
+function calendarTimes(data: Record<string, unknown>): { start: Date; end: Date } | null {
+  const start = new Date(String(data.starts_at ?? ""));
+  if (Number.isNaN(start.getTime())) return null;
+  const endRaw = new Date(String(data.ends_at ?? ""));
+  const end = Number.isNaN(endRaw.getTime()) || endRaw <= start ? new Date(start.getTime() + 60 * 60000) : endRaw;
+  return { start, end };
+}
+
+function calStamp(d: Date): string {
+  return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+function googleCalendarUrl(title: string, start: Date, end: Date, where: string, details: string): string {
+  const q = new URLSearchParams({
+    action: "TEMPLATE",
+    text: title,
+    dates: `${calStamp(start)}/${calStamp(end)}`,
+    location: where,
+    details,
+    ctz: "Africa/Johannesburg",
+  });
+  return `https://calendar.google.com/calendar/render?${q.toString()}`;
+}
+
+function icsEscape(v: string): string {
+  return v.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+}
+
+function icsFile(title: string, start: Date, end: Date, where: string, details: string): string {
+  const uid = `${calStamp(start)}-${Math.random().toString(36).slice(2)}@oneflow.co.za`;
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//One Flow//Bookings//EN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:${uid}`,
+    `DTSTAMP:${calStamp(new Date())}`,
+    `DTSTART:${calStamp(start)}`,
+    `DTEND:${calStamp(end)}`,
+    `SUMMARY:${icsEscape(title)}`,
+    `LOCATION:${icsEscape(where)}`,
+    `DESCRIPTION:${icsEscape(details)}`,
+    "BEGIN:VALARM",
+    "TRIGGER:-PT1H",
+    "ACTION:DISPLAY",
+    `DESCRIPTION:${icsEscape(title)}`,
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+}
+
+function buildTemplate(template: TemplateName, data: Record<string, unknown> = {}): { subject: string; content: string; ics?: string } {
   if (template === "friend_request") {
     const fromName = String(data.from_name ?? "Someone");
     const first = String(data.first_name ?? fromName.split(/\s+/)[0] ?? "A member");
@@ -221,6 +276,16 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
   const socksNote = isReformer
     ? `<div style="background:#fff8f0;border-left:3px solid #e8923a;padding:12px 16px;border-radius:0 8px 8px 0;font-size:14px;color:#8a5a20;margin:16px 0;"><strong>Please remember to bring grippy socks.</strong> You will not be able to do the class without grippy socks.</div>`
     : "";
+  const cal = calendarTimes(data);
+  const calTitle = `One Flow: ${className}`;
+  const calWhere = ["One Flow", location, studioAddress].filter(Boolean).join(", ");
+  const calDetails = "Booked with One Flow. View or cancel: https://oneflow1.netlify.app/bookings";
+  const calendarBlock = cal
+    ? `<p style="font-size:14px;line-height:1.6;color:#444;margin:16px 0 0;"><a href="${esc(
+        googleCalendarUrl(calTitle, cal.start, cal.end, calWhere, calDetails),
+      )}" style="color:#3d4f36;font-weight:600;">Add to Google Calendar</a> &nbsp;·&nbsp; Apple or Outlook: open the attached <strong>add-to-calendar.ics</strong> file.</p>`
+    : "";
+  const calendarIcs = cal ? icsFile(calTitle, cal.start, cal.end, calWhere, calDetails) : undefined;
   const dt = formatDateTime(data.starts_at ?? data.date_time);
   const date = String(data.date ?? dt.date);
   const time = String(data.time ?? dt.time);
@@ -288,8 +353,10 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
         </div>
         <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">What to bring: shower towel only. No workout clothes needed.</p>
         ${addons ? `<div style="margin:8px 0 0;">${addons}</div>` : ""}
+        ${calendarBlock}
         <p style="font-size:14px;color:#888;margin:24px 0 0;">See you soon — One Flow Team</p>
       `,
+      ics: calendarIcs,
     };
   }
 
@@ -358,9 +425,11 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
         <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">What to bring: yoga mat (if not renting), water bottle, comfortable clothing.</p>
         ${addons ? `<div style="margin:8px 0 0;">${addons}</div>` : ""}
         ${ctaButton("https://oneflow1.netlify.app/bookings", "View booking")}
+        ${calendarBlock}
         <p style="font-size:13px;line-height:1.6;color:#888;margin:16px 0 0;">Can't make it any more? Cancel from the app — standard 2-hour cancellation policy still applies.</p>
         <p style="font-size:14px;color:#888;margin:24px 0 0;">See you on the mat — One Flow Team</p>
       `,
+      ics: calendarIcs,
     };
   }
 
@@ -380,8 +449,10 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
       ${socksNote}
       <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">What to bring: yoga mat (if not renting), water bottle, comfortable clothing.</p>
       ${addons ? `<div style="margin:8px 0 0;">${addons}</div>` : ""}
+      ${calendarBlock}
       <p style="font-size:14px;color:#888;margin:24px 0 0;">See you on the mat — One Flow Team</p>
     `,
+    ics: calendarIcs,
   };
 }
 
@@ -531,7 +602,7 @@ serve(async (req) => {
         /* address is optional */
       }
     }
-    const { subject, content } = buildTemplate(body.template, emailData);
+    const { subject, content, ics } = buildTemplate(body.template, emailData);
     const html = await wrapHtml(content);
     const logoAttachment = await getLogoAttachment();
 
@@ -541,9 +612,15 @@ serve(async (req) => {
       subject,
       html,
     };
-    if (logoAttachment) {
-      resendPayload.attachments = [logoAttachment];
+    const attachments: unknown[] = [];
+    if (logoAttachment) attachments.push(logoAttachment);
+    if (ics) {
+      attachments.push({
+        filename: "add-to-calendar.ics",
+        content: bytesToBase64(new TextEncoder().encode(ics)),
+      });
     }
+    if (attachments.length) resendPayload.attachments = attachments;
 
     const resendRes = await fetch("https://api.resend.com/emails", {
       method: "POST",

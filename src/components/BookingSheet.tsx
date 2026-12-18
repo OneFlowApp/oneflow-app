@@ -257,6 +257,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
     const emailPayload = bookingConfirmationEmailData({
       className: classTitle(session),
       startsAtIso: session.starts_at,
+      endsAtIso: session.ends_at,
       guideName: session.guide_name,
       location: session.location,
       matAddon: isFreeClass ? false : matAddon,
