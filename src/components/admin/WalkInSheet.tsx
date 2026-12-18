@@ -167,7 +167,6 @@ export function WalkInSheet({
   /** `"cash"` = comp / no credit; otherwise a user_credits id. */
   const [paymentChoice, setPaymentChoice] = useState<string>("unpaid");
   /** New person: checked in before paying. */
-  const [newUnpaid, setNewUnpaid] = useState(true);
 
   const [waiverAgreed, setWaiverAgreed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -206,7 +205,6 @@ export function WalkInSheet({
     setWaiverAgreed(false);
     setCredits([]);
     setPaymentChoice("unpaid");
-    setNewUnpaid(true);
     setFutureClasses([]);
 
     void (async () => {
@@ -410,11 +408,20 @@ export function WalkInSheet({
       return;
     }
 
-    const noCredit =
-      paymentChoice === "cash" || paymentChoice === "unpaid" || paymentChoice === "dwk";
+    // Choices: a pass that covers the class, "unpaid" (Not paid yet), "load" (Load package:
+    // added as Not paid yet, then the pass screen opens) or "cash" (Comp).
+    const choice =
+      mode === "new" &&
+      paymentChoice !== "unpaid" &&
+      paymentChoice !== "load" &&
+      paymentChoice !== "cash"
+        ? "unpaid"
+        : paymentChoice;
+    const noCredit = choice === "cash" || choice === "unpaid" || choice === "load";
     const payment_method = noCredit ? "cash" : "credit";
-    const credit_id = noCredit ? null : paymentChoice;
-    const markUnpaid = mode === "existing" ? paymentChoice === "unpaid" : newUnpaid || !canComp;
+    const credit_id = noCredit ? null : choice;
+    const markUnpaid = choice === "unpaid" || choice === "load" || (choice === "cash" && !canComp);
+    const openLoadPackage = choice === "load";
 
     setSaving(true);
 
@@ -491,17 +498,6 @@ export function WalkInSheet({
         return;
       }
 
-      if (mode === "existing" && paymentChoice === "dwk" && result.booking_id) {
-        const { error: dwkErr } = await supabase
-          .from("bookings")
-          .update({ paid_where: "De Waterkant pack" })
-          .eq("id", result.booking_id);
-        if (dwkErr)
-          toast.error(
-            supabaseErrorMessage(dwkErr, "Checked in, but could not note the De Waterkant pack"),
-          );
-      }
-
       if (markUnpaid && result.booking_id) {
         const { error: unpaidErr } = await supabase.rpc("set_booking_unpaid", {
           p_booking_id: result.booking_id,
@@ -537,7 +533,7 @@ export function WalkInSheet({
       // Not paid yet: go straight to taking payment instead of leaving it for later.
       const paidProfileId =
         (data as { profile_id?: string }).profile_id ?? selectedMember?.id ?? null;
-      if (markUnpaid && result.booking_id && paidProfileId) {
+      if (openLoadPackage && result.booking_id && paidProfileId) {
         passLoadedRef.current = false;
         setPayStep({
           bookingId: result.booking_id,
@@ -835,36 +831,34 @@ export function WalkInSheet({
                         {userCreditPillLabel(c)}
                       </SelectItem>
                     ))}
-                    <SelectItem value="unpaid">Not paid yet (mark unpaid)</SelectItem>
-                    <SelectItem value="dwk">Pack at De Waterkant (Mindbody)</SelectItem>
-                    {canComp ? <SelectItem value="cash">Comp (free, no pack)</SelectItem> : null}
+                    <SelectItem value="unpaid">Not paid yet</SelectItem>
+                    <SelectItem value="load">Load package</SelectItem>
+                    {canComp ? <SelectItem value="cash">Comp</SelectItem> : null}
                   </SelectContent>
                 </Select>
               )}
               {!loadingCredits && credits.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No pass that covers this class, so they'll be added as Not paid yet.
+                  No pass that covers this class. Choose Load package to sell them one now.
                 </p>
               ) : null}
             </div>
           ) : null}
 
           {mode === "new" ? (
-            <p className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-              New people have no pack yet, so they're marked Not paid yet. Load their pack and the
-              class comes off it.
-            </p>
-          ) : null}
-
-          {mode === "new" ? (
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <Checkbox
-                checked={newUnpaid || !canComp}
-                disabled={!canComp}
-                onCheckedChange={(v) => setNewUnpaid(v === true)}
-              />
-              {canComp ? "Not paid yet (untick to give a free class)" : "Not paid yet"}
-            </label>
+            <div className="grid gap-1.5">
+              <Label>Payment</Label>
+              <Select value={paymentChoice} onValueChange={setPaymentChoice}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unpaid">Not paid yet</SelectItem>
+                  <SelectItem value="load">Load package</SelectItem>
+                  {canComp ? <SelectItem value="cash">Comp</SelectItem> : null}
+                </SelectContent>
+              </Select>
+            </div>
           ) : null}
 
           {memberDetailsComplete && needsWaiver ? (
