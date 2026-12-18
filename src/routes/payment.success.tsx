@@ -8,7 +8,7 @@ import {
 import { bookingConfirmationEmailData } from "@/lib/bookingConfirmationEmail";
 import { classTitle } from "@/lib/classTitle";
 import { useEffect, useState } from "react";
-import { CalendarDays, Check, Loader2 } from "lucide-react";
+import { AlertTriangle, CalendarDays, Check, Loader2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { getUser, supabase } from "@/lib/supabase";
 
@@ -356,16 +356,26 @@ function PaymentSuccessPage() {
   return (
     <AppShell>
       <div className="mx-auto flex min-h-[70dvh] max-w-md flex-col items-center justify-center px-6 py-12 text-center">
-        <div
-          className="flex h-24 w-24 items-center justify-center rounded-full bg-[#22c55e]/15 ring-4 ring-[#22c55e]/25"
-          aria-hidden
-        >
-          <Check
-            className="h-14 w-14 stroke-[2.5] text-[#16a34a]"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </div>
+        {state.status === "error" ? (
+          // A problem must never show a green tick.
+          <div
+            className="flex h-24 w-24 items-center justify-center rounded-full bg-[#dc2626]/10 ring-4 ring-[#dc2626]/20"
+            aria-hidden
+          >
+            <AlertTriangle className="h-12 w-12 stroke-[2.25] text-[#dc2626]" />
+          </div>
+        ) : (
+          <div
+            className="flex h-24 w-24 items-center justify-center rounded-full bg-[#22c55e]/15 ring-4 ring-[#22c55e]/25"
+            aria-hidden
+          >
+            <Check
+              className="h-14 w-14 stroke-[2.5] text-[#16a34a]"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </div>
+        )}
 
         {state.status === "loading" ? (
           <>
