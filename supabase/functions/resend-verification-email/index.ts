@@ -32,11 +32,14 @@ serve(async (req) => {
 
     const { data: callerProfile } = await caller
       .from("profiles")
-      .select("role")
+      .select("role, secondary_roles")
       .eq("id", callerUser.id)
       .maybeSingle();
-    const r = String((callerProfile as { role?: string } | null)?.role ?? "").toLowerCase();
-    if (r !== "director" && r !== "management") {
+    // Main role plus extra roles, the same way the app decides who sees this button
+    // (Stacy Petersen: main role guide, extra role management).
+    const cp = callerProfile as { role?: string | null; secondary_roles?: string[] | null } | null;
+    const callerRoles = [cp?.role ?? "", ...(cp?.secondary_roles ?? [])].map((x) => String(x).trim().toLowerCase());
+    if (!callerRoles.includes("director") && !callerRoles.includes("management")) {
       return new Response(JSON.stringify({ error: "Forbidden" }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
