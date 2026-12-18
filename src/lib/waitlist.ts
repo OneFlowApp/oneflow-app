@@ -39,6 +39,7 @@ type ClassJoin = {
   class_type: string;
   location: string;
   starts_at: string;
+  ends_at?: string | null;
   guide_name: string | null;
 };
 
@@ -286,7 +287,7 @@ export async function sendWaitlistPromotionEmail(promotedBookingId: string): Pro
     .from("bookings")
     .select(
       `id, mat_addon, towel_addon,
-       classes ( name, class_type, location, starts_at, guide_name ),
+       classes ( name, class_type, location, starts_at, ends_at, guide_name ),
        profiles ( email )`,
     )
     .eq("id", promotedBookingId)
@@ -315,6 +316,7 @@ export async function sendWaitlistPromotionEmail(promotedBookingId: string): Pro
       data: bookingConfirmationEmailData({
         className: cls.name,
         startsAtIso: cls.starts_at,
+        endsAtIso: cls.ends_at ?? null,
         guideName: cls.guide_name,
         location: cls.location,
         matAddon: Boolean(row.mat_addon),

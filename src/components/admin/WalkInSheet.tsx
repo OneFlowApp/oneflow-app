@@ -515,6 +515,7 @@ export function WalkInSheet({
             data: bookingConfirmationEmailData({
               className: selectedClass.name,
               startsAtIso: selectedClass.starts_at,
+              endsAtIso: selectedClass.ends_at,
               guideName: selectedClass.guide_name,
               location: selectedClass.location,
               matAddon: false,
