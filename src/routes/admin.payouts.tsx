@@ -379,6 +379,15 @@ function PayoutsPage() {
     const toIso = new Date(
       Math.min(new Date(`${periodRange.nextStart}T00:00:00+02:00`).getTime(), Date.now()),
     ).toISOString();
+    // classes.guide_id points at the guides table, not at the profile, so find this person's guide
+    // row(s) first. Matching by name alone missed classes whose name was typed differently
+    // (Stella Susan's classes said "Stella Susan Duvenage").
+    const { data: guideRows } = await supabase.from("guides").select("id").eq("profile_id", me);
+    const guideIds = ((guideRows ?? []) as { id: string }[]).map((g) => g.id);
+    const matchGuide = [
+      ...guideIds.map((id) => `guide_id.eq.${id}`),
+      `guide_name.ilike.${meName}`,
+    ].join(",");
     const { data: classRows, error } = await supabase
       .from("classes")
       .select(
@@ -387,7 +396,7 @@ function PayoutsPage() {
       .gte("starts_at", fromIso)
       .lt("starts_at", toIso)
       .eq("is_cancelled", false)
-      .or(`guide_id.eq.${me},guide_name.ilike.${meName}`)
+      .or(matchGuide)
       .order("starts_at", { ascending: false });
     // Empty classes: shown with "Stayed" or "Left"; ones the guide left are greyed out and can't be claimed.
     const ids = (classRows ?? []).map((c: Record<string, unknown>) => String(c.id));
