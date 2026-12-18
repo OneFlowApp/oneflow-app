@@ -120,14 +120,36 @@ async function sendInstant(sb: any, apiKey: string, id: string) {
     ["Phone or browser", String(e.user_agent ?? "")],
   ];
   const moneyTaken = d["Money taken"] === "Yes";
+  // The phone never reached our server (dropped connection, or Instagram/Facebook's built-in
+  // browser cutting the request off): not an app fault, but still worth checking the sale.
+  const ua = String(e.user_agent ?? "");
+  const inAppBrowser = /Instagram|FBAN|FBAV|FB_IAB/i.test(ua)
+    ? /Instagram/i.test(ua)
+      ? "Instagram's built-in browser"
+      : "Facebook's built-in browser"
+    : null;
+  const connectionDrop =
+    !moneyTaken &&
+    /Failed to send a request to the Edge Function|Failed to fetch|Load failed|NetworkError|network connection was lost/i.test(
+      String(e.message ?? ""),
+    );
+  const heading = moneyTaken
+    ? "Paid, but the pass wasn't added"
+    : connectionDrop
+      ? "Payment page didn't open (connection dropped)"
+      : "A payment failed on our side";
+  const intro = moneyTaken
+    ? "Yoco took the money but the app couldn't add the pass. Load it for them by hand and let them know."
+    : connectionDrop
+      ? `The member's phone lost the connection before the payment page opened, so this isn't an app fault.${
+          inAppBrowser ? ` They were in ${inAppBrowser}, which often cuts these off.` : ""
+        } Check whether they booked shortly after; if not, contact them so the sale isn't lost.`
+      : "The member couldn't get to the payment page because of an error in the app. Contact them so the sale isn't lost.";
+  if (inAppBrowser) rows.push(["Opened in", inAppBrowser]);
   const html = `<!doctype html><html><body style="margin:0;background:#f4f2ee;font-family:Arial,sans-serif;color:#1f1f1f">
     <div style="max-width:640px;margin:0 auto;padding:24px">
-      <h1 style="font-size:20px;margin:0 0 6px">${moneyTaken ? "Paid, but the pass wasn't added" : "A payment failed on our side"}</h1>
-      <p style="margin:0 0 16px;color:#6b6b6b">${
-        moneyTaken
-          ? "Yoco took the money but the app couldn't add the pass. Load it for them by hand and let them know."
-          : "The member couldn't get to the payment page because of an error in the app. Contact them so the sale isn't lost."
-      }</p>
+      <h1 style="font-size:20px;margin:0 0 6px">${heading}</h1>
+      <p style="margin:0 0 16px;color:#6b6b6b">${esc(intro)}</p>
       <table style="width:100%;border-collapse:collapse;background:#ffffff;border-radius:10px;font-size:15px">${rows
         .filter(([, v]) => v)
         .map(
@@ -144,7 +166,7 @@ async function sendInstant(sb: any, apiKey: string, id: string) {
     body: JSON.stringify({
       from: "One Flow <noreply@oneflow.co.za>",
       to: [await recipient(sb)],
-      subject: `${moneyTaken ? "URGENT: paid but no pass" : "Payment failed"}: ${who}`,
+      subject: `${moneyTaken ? "URGENT: paid but no pass" : connectionDrop ? "Payment page didn't open (connection)" : "Payment failed"}: ${who}`,
       html,
     }),
   });
