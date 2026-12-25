@@ -12,6 +12,9 @@ import {
   REFERRAL_SOURCE_OPTIONS,
 } from "@/lib/onboardingFields";
 import { cn } from "@/lib/utils";
+import { countryNames, SOUTH_AFRICA, SOUTH_AFRICAN_CITIES } from "@/lib/places";
+
+const COUNTRIES = countryNames();
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,16 +51,6 @@ export const Route = createFileRoute("/onboarding")({
  * age, referral_source, avatar_url (optional), waiver_accepted_at, onboarding_complete
  */
 
-/** Cape Town gets the free first class (with a South African mobile number). */
-const LOCATION_OPTIONS = [
-  "Cape Town",
-  "Johannesburg",
-  "Durban",
-  "Pretoria",
-  "Other South African city",
-  "Outside South Africa",
-] as const;
-
 const LIABILITY_WAIVER = `One Flow Liability Waiver
 
 By participating in classes, sauna sessions, and other activities at One Flow, you acknowledge that physical exercise and heat exposure involve inherent risks, including but not limited to injury, dehydration, dizziness, or aggravation of pre-existing medical conditions.
@@ -84,7 +77,9 @@ function OnboardingPage() {
   const [dateOfBirth, setDateOfBirth] = useState("");
 
   const [gender, setGender] = useState("");
-  const [location, setLocation] = useState("");
+  const [country, setCountry] = useState("");
+  const [city, setCity] = useState("");
+  const [cityOther, setCityOther] = useState("");
   const [referralSource, setReferralSource] = useState("");
   const [referralSourceOther, setReferralSourceOther] = useState("");
 
@@ -188,7 +183,8 @@ function OnboardingPage() {
       toast.error("Please select your gender.");
       return false;
     }
-    if (!location) {
+    const cityValue = country === SOUTH_AFRICA && city !== "Other" ? city : cityOther.trim();
+    if (!country || !cityValue) {
       toast.error("Please choose where you are based.");
       return false;
     }
@@ -253,7 +249,10 @@ function OnboardingPage() {
       phone: phone.trim(),
       date_of_birth: dateOfBirth,
       gender,
-      location: location.trim(),
+      ...(() => {
+        const cityValue = country === SOUTH_AFRICA && city !== "Other" ? city : cityOther.trim();
+        return { country, city: cityValue, location: `${cityValue}, ${country}` };
+      })(),
       age: ageFromDateOfBirth(dateOfBirth),
       marketing_opt_in: marketingOptIn,
       referral_source: resolveReferralSourceValue(referralSource, referralSourceOther),
@@ -398,20 +397,60 @@ function OnboardingPage() {
                 </Select>
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="ob-location">Where are you based?</Label>
-                <Select value={location} onValueChange={setLocation}>
-                  <SelectTrigger id="ob-location" className="bg-background">
-                    <SelectValue placeholder="Select an option" />
+                <Label htmlFor="ob-country">Country</Label>
+                <Select
+                  value={country}
+                  onValueChange={(v) => {
+                    setCountry(v);
+                    setCity("");
+                    setCityOther("");
+                  }}
+                >
+                  <SelectTrigger id="ob-country" className="bg-background">
+                    <SelectValue placeholder="Select your country" />
                   </SelectTrigger>
                   <SelectContent>
-                    {LOCATION_OPTIONS.map((opt) => (
-                      <SelectItem key={opt} value={opt}>
-                        {opt}
+                    {COUNTRIES.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {c}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
+              {country === SOUTH_AFRICA ? (
+                <div className="grid gap-2">
+                  <Label htmlFor="ob-city">City</Label>
+                  <Select value={city} onValueChange={setCity}>
+                    <SelectTrigger id="ob-city" className="bg-background">
+                      <SelectValue placeholder="Select your city" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SOUTH_AFRICAN_CITIES.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {city === "Cape Town" ? (
+                    <p className="text-xs text-muted-foreground">Includes all Cape Town suburbs.</p>
+                  ) : null}
+                </div>
+              ) : null}
+              {country && (country !== SOUTH_AFRICA || city === "Other") ? (
+                <div className="grid gap-2">
+                  <Label htmlFor="ob-city-other">City</Label>
+                  <Input
+                    id="ob-city-other"
+                    autoComplete="address-level2"
+                    placeholder="Your city"
+                    value={cityOther}
+                    onChange={(e) => setCityOther(e.target.value)}
+                    className="bg-background"
+                  />
+                </div>
+              ) : null}
               <div className="grid gap-2">
                 <Label htmlFor="ob-source">How did you find us?</Label>
                 <Select value={referralSource} onValueChange={setReferralSource}>

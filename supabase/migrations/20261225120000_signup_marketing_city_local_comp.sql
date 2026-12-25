@@ -2,12 +2,14 @@
 -- 1. Marketing opt-in is stored on the member's profile, with when it last changed.
 -- 2. Age is worked out from date of birth (no longer asked separately).
 -- 3. The free first class (welcome comp) only goes to members in Cape Town with a South African
---    mobile number. Location is now chosen from: Cape Town / Johannesburg / Durban / Pretoria /
---    Other South African city / Outside South Africa.
+--    mobile number. Members now choose a country (full list), then a city: a list for South
+--    Africa, typed elsewhere. Saved in country and city, and as "City, Country" in location.
 -- 4. Existing members start opted in to marketing; they can switch it off in Me -> Settings.
 
 alter table public.profiles add column if not exists marketing_opt_in boolean not null default false;
 alter table public.profiles add column if not exists marketing_opt_in_at timestamptz;
+alter table public.profiles add column if not exists country text;
+alter table public.profiles add column if not exists city text;
 
 create or replace function public.profiles_stamp_marketing_and_age()
 returns trigger
@@ -57,7 +59,8 @@ begin
   if tg_op = 'UPDATE' and coalesce(old.onboarding_complete, false) then return new; end if;
   if public.is_staff_profile(new.id) then return new; end if;
   -- Locals only: Cape Town and a South African mobile number.
-  if lower(trim(coalesce(new.location, ''))) <> 'cape town' then return new; end if;
+  if lower(trim(coalesce(new.country, ''))) <> 'south africa' then return new; end if;
+  if lower(trim(coalesce(new.city, ''))) <> 'cape town' then return new; end if;
   if not public.is_sa_mobile(new.phone) then return new; end if;
 
   v_until := nullif((select value from public.studio_settings where key = 'welcome_comp_until'), '')::date;
@@ -85,9 +88,9 @@ exception when others then
 end;
 $$;
 
--- Check: should show both new columns, "locals only" and how many members are opted in.
+-- Check: should show the four new columns, "locals only" and how many members are opted in.
 select 'column' as what, column_name as detail from information_schema.columns
- where table_schema = 'public' and table_name = 'profiles' and column_name in ('marketing_opt_in', 'marketing_opt_in_at')
+ where table_schema = 'public' and table_name = 'profiles' and column_name in ('marketing_opt_in', 'marketing_opt_in_at', 'country', 'city')
 union all
 select 'welcome comp', case when prosrc like '%is_sa_mobile%' then 'locals only' else 'old version' end
   from pg_proc where proname = 'grant_welcome_comp'
