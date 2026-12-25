@@ -94,7 +94,6 @@ function roleForSelect(role: string): AllRole {
   return isAllRole(r) ? r : "customer";
 }
 
-
 function creditsDisplayFromActive(active: EmbeddedCreditRow[]): {
   display: string;
   hasActiveCredits: boolean;
@@ -175,6 +174,9 @@ type MemberRow = {
   currentPlans: string[];
   creditsDisplay: string;
   hasActiveCredits: boolean;
+  /** Ticked "Send me One Flow news, offers and events" (sign-up or Me → Settings). */
+  marketingOptIn: boolean;
+  location: string;
   lastVisit: string;
   /** Last class attended (ISO), for sorting and the inactive filter. */
   lastVisitAt: string | null;
@@ -244,7 +246,8 @@ const CUSTOMERS_COL = {
   nameTd: "min-w-[10rem] max-w-[17.5rem] px-3 py-3 md:w-[22%]",
   emailTh:
     "hidden min-w-[11.25rem] px-3 py-3 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground md:table-cell",
-  emailTd: "hidden min-w-[11.25rem] max-w-[14rem] truncate px-3 py-3 text-muted-foreground md:table-cell",
+  emailTd:
+    "hidden min-w-[11.25rem] max-w-[14rem] truncate px-3 py-3 text-muted-foreground md:table-cell",
   phoneTh:
     "hidden min-w-[7.5rem] px-3 py-3 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground md:table-cell",
   phoneTd: "hidden min-w-[7.5rem] whitespace-nowrap px-3 py-3 text-muted-foreground md:table-cell",
@@ -436,7 +439,7 @@ function CustomersPage() {
     const { data: profiles, error: pErr } = await supabase
       .from("profiles")
       .select(
-        "id, first_name, last_name, email, phone, role, secondary_roles, is_active, created_at, waiver_accepted_at",
+        "id, first_name, last_name, email, phone, role, secondary_roles, is_active, created_at, waiver_accepted_at, marketing_opt_in, location",
       )
       .is("deleted_at", null)
       .order("first_name", { ascending: true });
@@ -498,17 +501,18 @@ function CustomersPage() {
     >();
 
     if (ids.length > 0) {
-      const [{ data: activityRows, error: activityErr }, { data: creditRows, error: creditsErr }] = await Promise.all([
-        supabase.rpc("customer_activity"),
-        selectInChunks<Record<string, unknown>>(ids, (chunk) =>
-          supabase
-            .from("user_credits")
-            .select(
-              "profile_id, product_name, category, credits_remaining, is_unlimited, expires_at, purchased_at, created_at, product_id, products(name, is_addon)",
-            )
-            .in("profile_id", chunk),
-        ),
-      ]);
+      const [{ data: activityRows, error: activityErr }, { data: creditRows, error: creditsErr }] =
+        await Promise.all([
+          supabase.rpc("customer_activity"),
+          selectInChunks<Record<string, unknown>>(ids, (chunk) =>
+            supabase
+              .from("user_credits")
+              .select(
+                "profile_id, product_name, category, credits_remaining, is_unlimited, expires_at, purchased_at, created_at, product_id, products(name, is_addon)",
+              )
+              .in("profile_id", chunk),
+          ),
+        ]);
 
       if (creditsErr) {
         console.error("customers: user_credits load failed", creditsErr);
@@ -564,6 +568,8 @@ function CustomersPage() {
         currentPlans: currentPlanLabels(embedded, nowMs),
         creditsDisplay,
         hasActiveCredits,
+        marketingOptIn: p.marketing_opt_in === true,
+        location: String(p.location ?? ""),
         lastVisit: (() => {
           const lv = activity.get(id)?.last_visit;
           return lv
@@ -718,7 +724,9 @@ function CustomersPage() {
   const exportSelectedMembersCsv = () => {
     const rows = selectedMemberRows;
     const esc = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
-    const header = ["Name", "Email", "Phone", "Role", "Credits"].join(",");
+    const header = ["Name", "Email", "Phone", "Role", "Credits", "Based", "Marketing opt-in"].join(
+      ",",
+    );
     const body = rows
       .map((m) =>
         [
@@ -727,6 +735,8 @@ function CustomersPage() {
           esc(m.phone),
           esc(m.role),
           esc(m.creditsDisplay),
+          esc(m.location),
+          esc(m.marketingOptIn ? "Yes" : "No"),
         ].join(","),
       )
       .join("\n");
@@ -749,9 +759,7 @@ function CustomersPage() {
     const user = await getUser();
     setMessageSending(true);
     try {
-      const profileIds = messageAllMembers
-        ? await fetchAllMemberProfileIds()
-        : selectedMemberIds;
+      const profileIds = messageAllMembers ? await fetchAllMemberProfileIds() : selectedMemberIds;
       if (profileIds.length === 0) {
         toast.error("No members selected");
         setMessageSending(false);
@@ -795,9 +803,7 @@ function CustomersPage() {
 
   const bumpMemberCreditsAfterAssign = (profileId: string, row: AssignedCreditRow) => {
     setMembers((prev) =>
-      prev.map((m) =>
-        m.id === profileId ? { ...m, ...mergeCreditsAfterAssign(m, row) } : m,
-      ),
+      prev.map((m) => (m.id === profileId ? { ...m, ...mergeCreditsAfterAssign(m, row) } : m)),
     );
   };
 
@@ -1306,186 +1312,187 @@ function CustomersPage() {
       <AdminTableWrap className="mb-4">
         <div className="overflow-hidden rounded-2xl border border-border bg-card">
           <div className="overflow-x-auto">
-          {loading ? (
-            <table className={CUSTOMERS_TABLE_CLASS}>
-              <CustomersTableHead
-                allFilteredSelected={false}
-                someFilteredSelected={false}
-                onToggleSelectAll={() => {}}
+            {loading ? (
+              <table className={CUSTOMERS_TABLE_CLASS}>
+                <CustomersTableHead
+                  allFilteredSelected={false}
+                  someFilteredSelected={false}
+                  onToggleSelectAll={() => {}}
+                />
+                <tbody>
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <tr key={i} className="group border-t border-border">
+                      <td className={CUSTOMERS_COL.checkTd}>
+                        <Skeleton className="h-4 w-4" />
+                      </td>
+                      <td className={CUSTOMERS_COL.nameTd}>
+                        <Skeleton className="h-4 w-32" />
+                      </td>
+                      <td className={CUSTOMERS_COL.emailTd}>
+                        <Skeleton className="h-4 w-40" />
+                      </td>
+                      <td className={CUSTOMERS_COL.phoneTd}>
+                        <Skeleton className="h-4 w-24" />
+                      </td>
+                      <td className={CUSTOMERS_COL.roleTd}>
+                        <Skeleton className="h-8 w-[100px]" />
+                      </td>
+                      <td className={CUSTOMERS_COL.planTd}>
+                        <Skeleton className="h-4 w-20" />
+                      </td>
+                      <td className={CUSTOMERS_COL.creditsTd}>
+                        <Skeleton className="h-4 w-8" />
+                      </td>
+                      <td className={CUSTOMERS_COL.lastVisitTd}>
+                        <Skeleton className="h-4 w-16" />
+                      </td>
+                      <td className={CUSTOMERS_COL.statusTd}>
+                        <Skeleton className="h-5 w-14 rounded-full" />
+                      </td>
+                      <td className={CUSTOMERS_COL.actionsTd}>
+                        <Skeleton className="ml-auto h-8 w-[10.5rem]" />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : members.length === 0 ? (
+              <AdminEmptyState
+                title="No people yet"
+                actionLabel="Add member"
+                onAction={() => {
+                  resetAddForm();
+                  setAddOpen(true);
+                }}
               />
-              <tbody>
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <tr key={i} className="group border-t border-border">
-                    <td className={CUSTOMERS_COL.checkTd}>
-                      <Skeleton className="h-4 w-4" />
-                    </td>
-                    <td className={CUSTOMERS_COL.nameTd}>
-                      <Skeleton className="h-4 w-32" />
-                    </td>
-                    <td className={CUSTOMERS_COL.emailTd}>
-                      <Skeleton className="h-4 w-40" />
-                    </td>
-                    <td className={CUSTOMERS_COL.phoneTd}>
-                      <Skeleton className="h-4 w-24" />
-                    </td>
-                    <td className={CUSTOMERS_COL.roleTd}>
-                      <Skeleton className="h-8 w-[100px]" />
-                    </td>
-                    <td className={CUSTOMERS_COL.planTd}>
-                      <Skeleton className="h-4 w-20" />
-                    </td>
-                    <td className={CUSTOMERS_COL.creditsTd}>
-                      <Skeleton className="h-4 w-8" />
-                    </td>
-                    <td className={CUSTOMERS_COL.lastVisitTd}>
-                      <Skeleton className="h-4 w-16" />
-                    </td>
-                    <td className={CUSTOMERS_COL.statusTd}>
-                      <Skeleton className="h-5 w-14 rounded-full" />
-                    </td>
-                    <td className={CUSTOMERS_COL.actionsTd}>
-                      <Skeleton className="ml-auto h-8 w-[10.5rem]" />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : members.length === 0 ? (
-            <AdminEmptyState
-              title="No people yet"
-              actionLabel="Add member"
-              onAction={() => {
-                resetAddForm();
-                setAddOpen(true);
-              }}
-            />
-          ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center gap-4 px-6 py-14 text-center">
-              <p className="text-sm text-muted-foreground">No members match your filters.</p>
-              <Button type="button" variant="outline" onClick={clearChipFilters}>
-                Clear filters
-              </Button>
-            </div>
-          ) : (
-            <table className={CUSTOMERS_TABLE_CLASS}>
-              <CustomersTableHead
-                allFilteredSelected={allFilteredSelected}
-                someFilteredSelected={someFilteredSelected}
-                onToggleSelectAll={toggleSelectAllFiltered}
-              />
-              <tbody>
-                {filtered.map((m) => (
-                  <tr key={m.id} className="group border-t border-border hover:bg-muted/20">
-                    <td className={CUSTOMERS_COL.checkTd}>
-                      <Checkbox
-                        checked={selectedSet.has(m.id)}
-                        onCheckedChange={(v) => {
-                          setSelectedMemberIds((prev) => {
-                            if (v === true) return prev.includes(m.id) ? prev : [...prev, m.id];
-                            return prev.filter((x) => x !== m.id);
-                          });
-                        }}
-                        aria-label={`Select ${m.name}`}
-                      />
-                    </td>
-                    <td className={CUSTOMERS_COL.nameTd}>
-                      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="truncate font-semibold text-foreground">{m.name}</span>
-                        {m.isReturningLegacy ? (
-                          <span className="shrink-0 rounded-full bg-[#e8efe3] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d4f36]">
-                            Returning member
-                          </span>
-                        ) : null}
-                      </span>
-                    </td>
-                    <td className={CUSTOMERS_COL.emailTd} title={m.email}>
-                      {m.email}
-                    </td>
-                    <td className={CUSTOMERS_COL.phoneTd}>{m.phone}</td>
-                    <td className={CUSTOMERS_COL.roleTd} onClick={(e) => e.stopPropagation()}>
-                      <Select
-                        key={`${m.id}-${m.role}`}
-                        value={roleForSelect(m.role)}
-                        onValueChange={(v) => onListRoleChange(m.id, m.role, v)}
-                        disabled={!canManageCustomers}
-                      >
-                        <SelectTrigger className="h-8 w-full min-w-[5.5rem] max-w-[6.25rem] text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {ALL_ROLES.map((r) => (
-                            <SelectItem key={r} value={r}>
-                              {ROLE_LABEL[r]}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </td>
-                    <td className={CUSTOMERS_COL.planTd}>
-                      {m.currentPlans.length > 0 ? (
-                        <div
-                          className="flex max-w-full flex-col gap-0.5"
-                          title={m.currentPlans.join(" · ")}
-                        >
-                          {m.currentPlans.map((plan) => (
-                            <span
-                              key={plan}
-                              className="inline-flex max-w-full truncate rounded-full bg-[#e8efe3] px-2 py-0.5 text-[10px] font-semibold text-[#3d4f36]"
-                            >
-                              {plan}
+            ) : filtered.length === 0 ? (
+              <div className="flex flex-col items-center gap-4 px-6 py-14 text-center">
+                <p className="text-sm text-muted-foreground">No members match your filters.</p>
+                <Button type="button" variant="outline" onClick={clearChipFilters}>
+                  Clear filters
+                </Button>
+              </div>
+            ) : (
+              <table className={CUSTOMERS_TABLE_CLASS}>
+                <CustomersTableHead
+                  allFilteredSelected={allFilteredSelected}
+                  someFilteredSelected={someFilteredSelected}
+                  onToggleSelectAll={toggleSelectAllFiltered}
+                />
+                <tbody>
+                  {filtered.map((m) => (
+                    <tr key={m.id} className="group border-t border-border hover:bg-muted/20">
+                      <td className={CUSTOMERS_COL.checkTd}>
+                        <Checkbox
+                          checked={selectedSet.has(m.id)}
+                          onCheckedChange={(v) => {
+                            setSelectedMemberIds((prev) => {
+                              if (v === true) return prev.includes(m.id) ? prev : [...prev, m.id];
+                              return prev.filter((x) => x !== m.id);
+                            });
+                          }}
+                          aria-label={`Select ${m.name}`}
+                        />
+                      </td>
+                      <td className={CUSTOMERS_COL.nameTd}>
+                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="truncate font-semibold text-foreground">{m.name}</span>
+                          {m.isReturningLegacy ? (
+                            <span className="shrink-0 rounded-full bg-[#e8efe3] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d4f36]">
+                              Returning member
                             </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td className={CUSTOMERS_COL.creditsTd}>{m.creditsDisplay}</td>
-                    <td className={CUSTOMERS_COL.lastVisitTd}>{m.lastVisit}</td>
-                    <td className={CUSTOMERS_COL.statusTd}>
-                      <span
-                        className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                          m.status === "active"
-                            ? "bg-success/20 text-success-foreground"
-                            : m.status === "trial"
-                              ? "bg-warning/30 text-warning-foreground"
-                              : "bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        {m.status}
-                      </span>
-                    </td>
-                    <td className={CUSTOMERS_COL.actionsTd}>
-                      <CustomerRowActions
-                        canManage={canManageCustomers}
-                        onProfile={() => openProfileSheet(m.id)}
-                        onSendEmail={() => {
-                          const em = m.email.trim() === "—" || !m.email.trim() ? null : m.email.trim();
-                          if (!em) {
-                            toast.error("This member has no email address.");
-                            return;
-                          }
-                          setSendEmailTarget({ displayName: m.name, email: em });
-                          setSendEmailOpen(true);
-                        }}
-                        onAssign={() => {
-                          const em = m.email.trim() === "—" || !m.email.trim() ? null : m.email;
-                          setBulkAssignTargets(null);
-                          setAssignTarget({
-                            profileId: m.id,
-                            displayName: m.name,
-                            email: em,
-                            firstName: m.name.split(/\s+/)[0] ?? null,
-                          });
-                          setAssignOpen(true);
-                        }}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                          ) : null}
+                        </span>
+                      </td>
+                      <td className={CUSTOMERS_COL.emailTd} title={m.email}>
+                        {m.email}
+                      </td>
+                      <td className={CUSTOMERS_COL.phoneTd}>{m.phone}</td>
+                      <td className={CUSTOMERS_COL.roleTd} onClick={(e) => e.stopPropagation()}>
+                        <Select
+                          key={`${m.id}-${m.role}`}
+                          value={roleForSelect(m.role)}
+                          onValueChange={(v) => onListRoleChange(m.id, m.role, v)}
+                          disabled={!canManageCustomers}
+                        >
+                          <SelectTrigger className="h-8 w-full min-w-[5.5rem] max-w-[6.25rem] text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {ALL_ROLES.map((r) => (
+                              <SelectItem key={r} value={r}>
+                                {ROLE_LABEL[r]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className={CUSTOMERS_COL.planTd}>
+                        {m.currentPlans.length > 0 ? (
+                          <div
+                            className="flex max-w-full flex-col gap-0.5"
+                            title={m.currentPlans.join(" · ")}
+                          >
+                            {m.currentPlans.map((plan) => (
+                              <span
+                                key={plan}
+                                className="inline-flex max-w-full truncate rounded-full bg-[#e8efe3] px-2 py-0.5 text-[10px] font-semibold text-[#3d4f36]"
+                              >
+                                {plan}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className={CUSTOMERS_COL.creditsTd}>{m.creditsDisplay}</td>
+                      <td className={CUSTOMERS_COL.lastVisitTd}>{m.lastVisit}</td>
+                      <td className={CUSTOMERS_COL.statusTd}>
+                        <span
+                          className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                            m.status === "active"
+                              ? "bg-success/20 text-success-foreground"
+                              : m.status === "trial"
+                                ? "bg-warning/30 text-warning-foreground"
+                                : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {m.status}
+                        </span>
+                      </td>
+                      <td className={CUSTOMERS_COL.actionsTd}>
+                        <CustomerRowActions
+                          canManage={canManageCustomers}
+                          onProfile={() => openProfileSheet(m.id)}
+                          onSendEmail={() => {
+                            const em =
+                              m.email.trim() === "—" || !m.email.trim() ? null : m.email.trim();
+                            if (!em) {
+                              toast.error("This member has no email address.");
+                              return;
+                            }
+                            setSendEmailTarget({ displayName: m.name, email: em });
+                            setSendEmailOpen(true);
+                          }}
+                          onAssign={() => {
+                            const em = m.email.trim() === "—" || !m.email.trim() ? null : m.email;
+                            setBulkAssignTargets(null);
+                            setAssignTarget({
+                              profileId: m.id,
+                              displayName: m.name,
+                              email: em,
+                              firstName: m.name.split(/\s+/)[0] ?? null,
+                            });
+                            setAssignOpen(true);
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
       </AdminTableWrap>

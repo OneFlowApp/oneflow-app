@@ -45,8 +45,7 @@ export const Route = createFileRoute("/me")({
   validateSearch: (search: Record<string, unknown>) => {
     const t = search.tab;
     const valid: TabId[] = ["profile", "billing", "history", "friends", "settings"];
-    const tab =
-      typeof t === "string" && (valid as string[]).includes(t) ? (t as TabId) : undefined;
+    const tab = typeof t === "string" && (valid as string[]).includes(t) ? (t as TabId) : undefined;
     return { tab } as { tab?: TabId };
   },
   component: MePage,
@@ -89,6 +88,7 @@ type ProfileRow = {
   phone: string | null;
   weekly_goal: number | null;
   date_of_birth: string | null;
+  marketing_opt_in?: boolean | null;
   avatar_url: string | null;
   is_searchable: boolean | null;
   notification_preferences: unknown | null;
@@ -141,27 +141,27 @@ function MePage() {
       { count: unreadNotif, error: unreadErr },
       { data: hist },
     ] = await Promise.all([
-        supabase
-          .from("profiles")
-          .select(
-            "first_name, last_name, email, phone, date_of_birth, avatar_url, weekly_goal, is_searchable, notification_preferences, role",
-          )
-          .eq("id", user.id)
-          .maybeSingle(),
-        supabase
-          .from("notifications")
-          .select("id", { count: "exact", head: true })
-          .eq("profile_id", user.id)
-          .eq("is_read", false)
-          .eq("type", "message"),
-        supabase
-          .from("bookings")
-          .select("id, classes ( name, starts_at )")
-          .eq("profile_id", user.id)
-          .eq("status", "attended")
-          .order("created_at", { ascending: false })
-          .limit(12),
-      ]);
+      supabase
+        .from("profiles")
+        .select(
+          "first_name, last_name, email, phone, date_of_birth, avatar_url, weekly_goal, is_searchable, marketing_opt_in, notification_preferences, role",
+        )
+        .eq("id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("profile_id", user.id)
+        .eq("is_read", false)
+        .eq("type", "message"),
+      supabase
+        .from("bookings")
+        .select("id, classes ( name, starts_at )")
+        .eq("profile_id", user.id)
+        .eq("status", "attended")
+        .order("created_at", { ascending: false })
+        .limit(12),
+    ]);
 
     if (profErr) console.error(profErr);
     if (unreadErr) console.error(unreadErr);
@@ -199,7 +199,6 @@ function MePage() {
     <AppShell>
       <div className="flex items-center justify-between px-5 pt-3">
         <h1 className="font-display text-lg font-semibold text-muted-foreground">Profile</h1>
-
       </div>
 
       <main className="flex flex-1 flex-col px-5 pt-3 pb-6">
@@ -249,6 +248,7 @@ function MePage() {
                   <SettingsPanel
                     weeklyGoal={profile?.weekly_goal ?? 3}
                     isSearchable={profile?.is_searchable !== false}
+                    marketingOptIn={profile?.marketing_opt_in === true}
                     userId={userId}
                     onWeeklyGoalSaved={() => void load()}
                     onSearchableSaved={() => void load()}
@@ -524,14 +524,16 @@ function BillingPanel() {
       }
 
       const mapped = (data ?? []).map((raw: Record<string, unknown>) => {
-        const prod = (Array.isArray(raw.product) ? raw.product[0] : raw.product) as
-          | { name?: string; price_zar?: number }
-          | null;
+        const prod = (Array.isArray(raw.product) ? raw.product[0] : raw.product) as {
+          name?: string;
+          price_zar?: number;
+        } | null;
         const name =
           String(raw.product_name ?? "").trim() || prod?.name?.trim() || "Pass / credits";
         // What they actually paid (includes upgrades and member price); older rows fall back to the list price.
         const paid = Number(raw.amount_paid_zar);
-        const amountZar = Number.isFinite(paid) && paid > 0 ? paid : Number(prod?.price_zar ?? 0) || 0;
+        const amountZar =
+          Number.isFinite(paid) && paid > 0 ? paid : Number(prod?.price_zar ?? 0) || 0;
         const dt = typeof raw.created_at === "string" ? raw.created_at : "";
         const dateLabel = dt ? formatStudioDateShort(dt, { year: true }) : "—";
         const yoco = raw.yoco_payment_id;
@@ -573,7 +575,10 @@ function BillingPanel() {
       ) : rows.length === 0 ? (
         <p className="mt-4 text-sm text-muted-foreground">
           No purchases yet.{" "}
-          <Link to="/pricing" className="font-medium text-primary underline-offset-2 hover:underline">
+          <Link
+            to="/pricing"
+            className="font-medium text-primary underline-offset-2 hover:underline"
+          >
             Buy a pass
           </Link>
           .
@@ -609,9 +614,7 @@ function HistoryPanel({ rows }: { rows: { id: string; label: string; date: Date 
             <li key={p.id} className="flex items-center justify-between gap-2 py-3 first:pt-0">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold">{p.label}</p>
-                <p className="text-xs text-muted-foreground">
-                  {formatStudioDateShort(p.date)}
-                </p>
+                <p className="text-xs text-muted-foreground">{formatStudioDateShort(p.date)}</p>
               </div>
               <span className="shrink-0 rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-semibold text-foreground">
                 Attended
@@ -785,15 +788,71 @@ function SearchableSetting({
   );
 }
 
+function MarketingSetting({
+  initial,
+  userId,
+  onSaved,
+}: {
+  initial: boolean;
+  userId: string | null;
+  onSaved: () => void;
+}) {
+  const [checked, setChecked] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setChecked(initial);
+  }, [initial]);
+  const onToggle = async (next: boolean) => {
+    setChecked(next);
+    if (!userId) {
+      setChecked(initial);
+      return;
+    }
+    setSaving(true);
+    const { error } = await supabase
+      .from("profiles")
+      .update({ marketing_opt_in: next })
+      .eq("id", userId);
+    setSaving(false);
+    if (error) {
+      toast.error(error.message);
+      setChecked(initial);
+      return;
+    }
+    toast.success(
+      next ? "You'll get One Flow news and offers" : "No more marketing emails or messages",
+    );
+    onSaved();
+  };
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">One Flow news, offers and events</p>
+        <p className="text-xs text-muted-foreground">
+          Bookings and account emails still come either way.
+        </p>
+      </div>
+      <Switch
+        checked={checked}
+        disabled={saving || !userId}
+        onCheckedChange={(v) => void onToggle(v)}
+        aria-label="One Flow news, offers and events"
+      />
+    </div>
+  );
+}
+
 function SettingsPanel({
   weeklyGoal,
   isSearchable,
+  marketingOptIn,
   userId,
   onWeeklyGoalSaved,
   onSearchableSaved,
 }: {
   weeklyGoal: number;
   isSearchable: boolean;
+  marketingOptIn: boolean;
   userId: string | null;
   onWeeklyGoalSaved: () => void;
   onSearchableSaved: () => void;
@@ -803,6 +862,8 @@ function SettingsPanel({
       <WeeklyGoalSetting initial={weeklyGoal} onSaved={onWeeklyGoalSaved} />
 
       <SearchableSetting initial={isSearchable} userId={userId} onSaved={onSearchableSaved} />
+
+      <MarketingSetting initial={marketingOptIn} userId={userId} onSaved={onSearchableSaved} />
 
       <Link to="/notifications" className={settingsLinkClass}>
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-foreground">
