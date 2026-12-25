@@ -21,7 +21,7 @@ export function countryNames(): string[] {
   return [SOUTH_AFRICA, ...rest];
 }
 
-/** Cape Town first: it decides the free first class. Its suburbs count as Cape Town. */
+/** Cape Town first (most members). Its suburbs count as Cape Town. */
 export const SOUTH_AFRICAN_CITIES = [
   "Cape Town",
   "Johannesburg",
