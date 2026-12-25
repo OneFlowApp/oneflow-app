@@ -12,6 +12,9 @@ import {
   REFERRAL_SOURCE_OPTIONS,
 } from "@/lib/onboardingFields";
 import { cn } from "@/lib/utils";
+import { countryNames, SOUTH_AFRICA, SOUTH_AFRICAN_CITIES } from "@/lib/places";
+
+const COUNTRIES = countryNames();
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -74,8 +77,9 @@ function OnboardingPage() {
   const [dateOfBirth, setDateOfBirth] = useState("");
 
   const [gender, setGender] = useState("");
-  const [location, setLocation] = useState("");
-  const [age, setAge] = useState("");
+  const [country, setCountry] = useState("");
+  const [city, setCity] = useState("");
+  const [cityOther, setCityOther] = useState("");
   const [referralSource, setReferralSource] = useState("");
   const [referralSourceOther, setReferralSourceOther] = useState("");
 
@@ -83,6 +87,8 @@ function OnboardingPage() {
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
 
   const [waiverAccepted, setWaiverAccepted] = useState(false);
+  // Ticked to start; they can untick it here or later under Me → Settings.
+  const [marketingOptIn, setMarketingOptIn] = useState(true);
   const profilePrefilledRef = useRef(false);
 
   useEffect(() => {
@@ -108,8 +114,7 @@ function OnboardingPage() {
       const ln = (data?.last_name ?? "").trim();
       const ph = (data?.phone ?? "").trim();
       const dobRaw = data?.date_of_birth;
-      const dob =
-        typeof dobRaw === "string" && dobRaw.trim() ? dobRaw.trim().slice(0, 10) : "";
+      const dob = typeof dobRaw === "string" && dobRaw.trim() ? dobRaw.trim().slice(0, 10) : "";
 
       if (fn) setFirstName(fn);
       if (ln) setLastName(ln);
@@ -131,12 +136,6 @@ function OnboardingPage() {
     setPhotoPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [photoFile]);
-
-  useEffect(() => {
-    if (step !== 2 || age.trim() || !dateOfBirth) return;
-    const fromDob = ageFromDateOfBirth(dateOfBirth);
-    if (fromDob !== null) setAge(String(fromDob));
-  }, [step, dateOfBirth, age]);
 
   useEffect(() => {
     if (!authReady || !user || !profileReady) return;
@@ -165,7 +164,14 @@ function OnboardingPage() {
       return false;
     }
     const dob = new Date(dateOfBirth);
-    if (Number.isNaN(dob.getTime()) || dob > new Date()) {
+    const ageNum = ageFromDateOfBirth(dateOfBirth);
+    if (
+      Number.isNaN(dob.getTime()) ||
+      dob > new Date() ||
+      ageNum === null ||
+      ageNum < 13 ||
+      ageNum > 120
+    ) {
       toast.error("Please enter a valid date of birth.");
       return false;
     }
@@ -177,13 +183,9 @@ function OnboardingPage() {
       toast.error("Please select your gender.");
       return false;
     }
-    if (!location.trim() || location.trim().length < 2) {
-      toast.error("Please enter where you are based.");
-      return false;
-    }
-    const ageNum = Number.parseInt(age, 10);
-    if (!Number.isFinite(ageNum) || ageNum < 13 || ageNum > 120) {
-      toast.error("Please enter a valid age (13–120).");
+    const cityValue = country === SOUTH_AFRICA && city !== "Other" ? city : cityOther.trim();
+    if (!country || !cityValue) {
+      toast.error("Please choose where you are based.");
       return false;
     }
     if (!referralSource) {
@@ -247,8 +249,12 @@ function OnboardingPage() {
       phone: phone.trim(),
       date_of_birth: dateOfBirth,
       gender,
-      location: location.trim(),
-      age: Number.parseInt(age, 10),
+      ...(() => {
+        const cityValue = country === SOUTH_AFRICA && city !== "Other" ? city : cityOther.trim();
+        return { country, city: cityValue, location: `${cityValue}, ${country}` };
+      })(),
+      age: ageFromDateOfBirth(dateOfBirth),
+      marketing_opt_in: marketingOptIn,
       referral_source: resolveReferralSourceValue(referralSource, referralSourceOther),
       onboarding_complete: true,
       waiver_accepted_at: new Date().toISOString(),
@@ -322,7 +328,9 @@ function OnboardingPage() {
         <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
           {step === 1 && (
             <div className="space-y-4">
-              <h2 className="font-display text-lg font-semibold text-card-foreground">Personal details</h2>
+              <h2 className="font-display text-lg font-semibold text-card-foreground">
+                Personal details
+              </h2>
               <p className="text-xs text-muted-foreground">All fields are required.</p>
               <div className="grid gap-2">
                 <Label htmlFor="ob-first">First name</Label>
@@ -389,30 +397,60 @@ function OnboardingPage() {
                 </Select>
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="ob-location">Location</Label>
-                <Input
-                  id="ob-location"
-                  autoComplete="address-level2"
-                  placeholder="e.g. Sandton, Johannesburg"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  className="bg-background"
-                />
+                <Label htmlFor="ob-country">Country</Label>
+                <Select
+                  value={country}
+                  onValueChange={(v) => {
+                    setCountry(v);
+                    setCity("");
+                    setCityOther("");
+                  }}
+                >
+                  <SelectTrigger id="ob-country" className="bg-background">
+                    <SelectValue placeholder="Select your country" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {COUNTRIES.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {c}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="ob-age">Age</Label>
-                <Input
-                  id="ob-age"
-                  type="number"
-                  inputMode="numeric"
-                  min={13}
-                  max={120}
-                  placeholder="Your age"
-                  value={age}
-                  onChange={(e) => setAge(e.target.value)}
-                  className="bg-background"
-                />
-              </div>
+              {country === SOUTH_AFRICA ? (
+                <div className="grid gap-2">
+                  <Label htmlFor="ob-city">City</Label>
+                  <Select value={city} onValueChange={setCity}>
+                    <SelectTrigger id="ob-city" className="bg-background">
+                      <SelectValue placeholder="Select your city" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SOUTH_AFRICAN_CITIES.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {city === "Cape Town" ? (
+                    <p className="text-xs text-muted-foreground">Includes all Cape Town suburbs.</p>
+                  ) : null}
+                </div>
+              ) : null}
+              {country && (country !== SOUTH_AFRICA || city === "Other") ? (
+                <div className="grid gap-2">
+                  <Label htmlFor="ob-city-other">City</Label>
+                  <Input
+                    id="ob-city-other"
+                    autoComplete="address-level2"
+                    placeholder="Your city"
+                    value={cityOther}
+                    onChange={(e) => setCityOther(e.target.value)}
+                    className="bg-background"
+                  />
+                </div>
+              ) : null}
               <div className="grid gap-2">
                 <Label htmlFor="ob-source">How did you find us?</Label>
                 <Select value={referralSource} onValueChange={setReferralSource}>
@@ -445,11 +483,15 @@ function OnboardingPage() {
 
           {step === 3 && (
             <div className="space-y-4">
-              <h2 className="font-display text-lg font-semibold text-card-foreground">Profile photo</h2>
+              <h2 className="font-display text-lg font-semibold text-card-foreground">
+                Profile photo
+              </h2>
               <p className="text-xs text-muted-foreground">Optional — JPG, PNG, or WebP.</p>
               <label className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary-soft/30 px-4 py-8 transition-colors hover:bg-primary-soft/50">
                 <Upload className="h-8 w-8 text-primary" aria-hidden />
-                <span className="text-center text-sm font-medium text-foreground">Tap to choose a photo</span>
+                <span className="text-center text-sm font-medium text-foreground">
+                  Tap to choose a photo
+                </span>
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp,image/gif"
@@ -474,7 +516,9 @@ function OnboardingPage() {
 
           {step === 4 && (
             <div className="space-y-4">
-              <h2 className="font-display text-lg font-semibold text-card-foreground">Liability waiver</h2>
+              <h2 className="font-display text-lg font-semibold text-card-foreground">
+                Liability waiver
+              </h2>
               <div className="max-h-52 overflow-y-auto rounded-lg border border-border bg-background/80 p-3 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap">
                 {LIABILITY_WAIVER}
               </div>
@@ -485,8 +529,23 @@ function OnboardingPage() {
                   onCheckedChange={(v) => setWaiverAccepted(v === true)}
                   className="mt-0.5"
                 />
-                <Label htmlFor="ob-waiver" className="cursor-pointer text-sm font-medium leading-snug">
+                <Label
+                  htmlFor="ob-waiver"
+                  className="cursor-pointer text-sm font-medium leading-snug"
+                >
                   I agree to the terms
+                </Label>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border border-border bg-background/50 p-3">
+                <Checkbox
+                  id="ob-marketing"
+                  checked={marketingOptIn}
+                  onCheckedChange={(v) => setMarketingOptIn(v === true)}
+                  className="mt-0.5"
+                />
+                <Label htmlFor="ob-marketing" className="cursor-pointer text-sm leading-snug">
+                  Send me One Flow news, offers and events. You can change this any time in
+                  Settings.
                 </Label>
               </div>
             </div>
@@ -501,7 +560,11 @@ function OnboardingPage() {
               <div className="flex-1" />
             )}
             {step < STEPS ? (
-              <Button type="button" className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90" onClick={goNext}>
+              <Button
+                type="button"
+                className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
+                onClick={goNext}
+              >
                 Next <ChevronRight className="ml-1 h-4 w-4" />
               </Button>
             ) : (

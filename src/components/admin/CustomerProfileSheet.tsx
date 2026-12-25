@@ -40,11 +40,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -60,12 +56,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -139,6 +130,9 @@ type ProfileRow = {
   secondary_roles: string[] | null;
   avatar_url: string | null;
   waiver_accepted_at: string | null;
+  marketing_opt_in?: boolean | null;
+  marketing_opt_in_at?: string | null;
+  location?: string | null;
   created_at: string | null;
   notes: string | null;
   is_active: boolean | null;
@@ -269,7 +263,7 @@ export function CustomerProfileSheet({
     const { data: p, error: pErr } = await supabase
       .from("profiles")
       .select(
-        "id, first_name, last_name, email, phone, date_of_birth, role, secondary_roles, avatar_url, waiver_accepted_at, created_at, notes, is_active, deleted_at",
+        "id, first_name, last_name, email, phone, date_of_birth, role, secondary_roles, avatar_url, waiver_accepted_at, marketing_opt_in, marketing_opt_in_at, location, created_at, notes, is_active, deleted_at",
       )
       .eq("id", customerId)
       .maybeSingle();
@@ -277,9 +271,7 @@ export function CustomerProfileSheet({
     if (pErr || !p) {
       console.error("customer profile load failed", pErr);
       toast.error(
-        pErr
-          ? supabaseErrorMessage(pErr, "Could not load profile")
-          : "Profile not found.",
+        pErr ? supabaseErrorMessage(pErr, "Could not load profile") : "Profile not found.",
       );
       setProfile(null);
       setCredits([]);
@@ -417,10 +409,11 @@ export function CustomerProfileSheet({
   const resendVerificationEmail = async () => {
     if (!profile?.id || !canManage) return;
     setResendBusy(true);
-    const { data, error } = await supabase.functions.invoke<{ ok?: boolean; error?: string; skipped?: boolean }>(
-      "resend-verification-email",
-      { body: { profile_id: profile.id } },
-    );
+    const { data, error } = await supabase.functions.invoke<{
+      ok?: boolean;
+      error?: string;
+      skipped?: boolean;
+    }>("resend-verification-email", { body: { profile_id: profile.id } });
     setResendBusy(false);
     if (error) {
       toast.error(supabaseErrorMessage(error, "Could not send verification email"));
@@ -470,7 +463,10 @@ export function CustomerProfileSheet({
   const setActive = async (next: boolean) => {
     if (!profile || !canManage) return;
     setTogglingActive(true);
-    const { error } = await supabase.from("profiles").update({ is_active: next }).eq("id", profile.id);
+    const { error } = await supabase
+      .from("profiles")
+      .update({ is_active: next })
+      .eq("id", profile.id);
     setTogglingActive(false);
     if (error) {
       console.error("customer active toggle failed", error);
@@ -503,9 +499,7 @@ export function CustomerProfileSheet({
     const saved = String((data as { role?: string }).role ?? next).toLowerCase();
     setRoleDraft(saved);
     setProfile((prev) => (prev ? { ...prev, role: saved } : null));
-    toast.success(
-      `${fullName} is now ${ROLE_LABEL[saved] ?? saved}`,
-    );
+    toast.success(`${fullName} is now ${ROLE_LABEL[saved] ?? saved}`);
     onProfileUpdated?.();
   };
 
@@ -525,10 +519,7 @@ export function CustomerProfileSheet({
     if (pendingRole) void applyRole(pendingRole);
   };
 
-  const creditDisplayEntries = useMemo(
-    () => partitionCreditsForDisplay(credits),
-    [credits],
-  );
+  const creditDisplayEntries = useMemo(() => partitionCreditsForDisplay(credits), [credits]);
 
   const removeCreditTarget = useMemo(
     () => credits.find((c) => c.id === removeCreditId) ?? null,
@@ -601,9 +592,7 @@ export function CustomerProfileSheet({
     setEditRemaining(
       unlimited ? String(UNLIMITED_CREDIT_DISPLAY) : String(row.credits_remaining ?? 0),
     );
-    setEditTotal(
-      unlimited ? String(UNLIMITED_CREDIT_DISPLAY) : String(row.credits_total ?? 0),
-    );
+    setEditTotal(unlimited ? String(UNLIMITED_CREDIT_DISPLAY) : String(row.credits_total ?? 0));
     setEditExpires(creditExpiresToDateInput(row.expires_at));
   };
 
@@ -614,9 +603,7 @@ export function CustomerProfileSheet({
     const remaining = unlimited
       ? UNLIMITED_CREDIT_DISPLAY
       : Math.max(0, Math.trunc(Number(editRemaining)));
-    const total = unlimited
-      ? UNLIMITED_CREDIT_DISPLAY
-      : Math.max(0, Math.trunc(Number(editTotal)));
+    const total = unlimited ? UNLIMITED_CREDIT_DISPLAY : Math.max(0, Math.trunc(Number(editTotal)));
     if (!unlimited && (!Number.isFinite(remaining) || !Number.isFinite(total))) {
       toast.error("Enter valid credit numbers.");
       setSavingEdit(false);
@@ -753,9 +740,7 @@ export function CustomerProfileSheet({
                 {remLabel} / {totalLabel} credits
               </span>
             )}
-            {c.expires_at
-              ? ` · Exp ${formatStudioDateOnly(c.expires_at)}`
-              : " · No expiry"}
+            {c.expires_at ? ` · Exp ${formatStudioDateOnly(c.expires_at)}` : " · No expiry"}
           </p>
           <div className="mt-1 flex flex-wrap gap-1">
             {c.is_unlimited ? (
@@ -774,7 +759,7 @@ export function CustomerProfileSheet({
               </span>
             ) : null}
           </div>
-          </div>
+        </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1">
           <Button
             type="button"
@@ -833,8 +818,7 @@ export function CustomerProfileSheet({
     );
   };
 
-  const addComponentAccessOnly =
-    addComponentKind === "mat" || addComponentKind === "towel";
+  const addComponentAccessOnly = addComponentKind === "mat" || addComponentKind === "towel";
 
   return (
     <>
@@ -916,7 +900,11 @@ export function CustomerProfileSheet({
                             "—"}
                         </span>
                         {(profile.secondary_roles ?? [])
-                          .filter((r) => isAllRole(r.toLowerCase()) && r.toLowerCase() !== (profile.role ?? "").toLowerCase())
+                          .filter(
+                            (r) =>
+                              isAllRole(r.toLowerCase()) &&
+                              r.toLowerCase() !== (profile.role ?? "").toLowerCase(),
+                          )
                           .map((r) => (
                             <span
                               key={r}
@@ -926,7 +914,10 @@ export function CustomerProfileSheet({
                             </span>
                           ))}
                         {canManage ? (
-                          <Popover open={secondaryPopoverOpen} onOpenChange={setSecondaryPopoverOpen}>
+                          <Popover
+                            open={secondaryPopoverOpen}
+                            onOpenChange={setSecondaryPopoverOpen}
+                          >
                             <PopoverTrigger asChild>
                               <Button
                                 type="button"
@@ -940,7 +931,8 @@ export function CustomerProfileSheet({
                             </PopoverTrigger>
                             <PopoverContent className="w-80" align="start">
                               <p className="mb-2 text-xs text-muted-foreground">
-                                Extra role tags (primary is above). Same person can wear multiple hats.
+                                Extra role tags (primary is above). Same person can wear multiple
+                                hats.
                               </p>
                               <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
                                 {ALL_ROLES.filter(
@@ -1025,8 +1017,9 @@ export function CustomerProfileSheet({
                                 Resend verification email
                               </Button>
                               <p className="text-[11px] leading-snug text-muted-foreground">
-                                Uses Supabase Auth email settings. If nothing arrives, confirm Auth →
-                                email confirmations are enabled and SMTP (e.g. Resend) allows your domain.
+                                Uses Supabase Auth email settings. If nothing arrives, confirm Auth
+                                → email confirmations are enabled and SMTP (e.g. Resend) allows your
+                                domain.
                               </p>
                             </div>
                           ) : null}
@@ -1053,9 +1046,7 @@ export function CustomerProfileSheet({
                           <User className="h-3.5 w-3.5" /> Joined
                         </dt>
                         <dd>
-                          {profile.created_at
-                            ? formatStudioDateNumeric(profile.created_at)
-                            : "—"}
+                          {profile.created_at ? formatStudioDateNumeric(profile.created_at) : "—"}
                         </dd>
                       </div>
                       <div className="flex gap-2">
@@ -1066,6 +1057,18 @@ export function CustomerProfileSheet({
                           {profile.waiver_accepted_at
                             ? `Signed ${formatStudioDateOnly(profile.waiver_accepted_at)}`
                             : "Not signed"}
+                        </dd>
+                      </div>
+                      <div className="flex gap-2">
+                        <dt className="w-24 shrink-0 text-muted-foreground">Based</dt>
+                        <dd>{profile.location?.trim() || "—"}</dd>
+                      </div>
+                      <div className="flex gap-2">
+                        <dt className="w-24 shrink-0 text-muted-foreground">Marketing</dt>
+                        <dd>
+                          {profile.marketing_opt_in
+                            ? `Opted in${profile.marketing_opt_in_at ? ` ${formatStudioDateOnly(profile.marketing_opt_in_at)}` : ""}`
+                            : `Not opted in${profile.marketing_opt_in_at ? ` (since ${formatStudioDateOnly(profile.marketing_opt_in_at)})` : ""}`}
                         </dd>
                       </div>
                     </dl>
@@ -1127,9 +1130,7 @@ export function CustomerProfileSheet({
                   <ul className="space-y-3">
                     {creditDisplayEntries.map((entry) => {
                       if (entry.kind === "standalone") {
-                        return (
-                          <li key={entry.row.id}>{renderCreditRow(entry.row)}</li>
-                        );
+                        return <li key={entry.row.id}>{renderCreditRow(entry.row)}</li>;
                       }
                       const { group } = entry;
                       return (
@@ -1150,7 +1151,9 @@ export function CustomerProfileSheet({
                                 size="sm"
                                 className="h-8 gap-1 px-2 text-xs"
                                 disabled={!canManage}
-                                onClick={() => setUpgradeCredit({ id: group.rows[0].id, title: group.title })}
+                                onClick={() =>
+                                  setUpgradeCredit({ id: group.rows[0].id, title: group.title })
+                                }
                               >
                                 Upgrade
                               </Button>
@@ -1191,8 +1194,8 @@ export function CustomerProfileSheet({
               <section className="border-t border-border pt-6">
                 <h4 className="mb-1 font-display text-lg font-semibold">Messages</h4>
                 <p className="mb-3 text-sm text-muted-foreground">
-                  Every message between the studio and {fullName}, kept in one conversation. Your replies
-                  arrive in their Messages and light up the bell on their Home screen.
+                  Every message between the studio and {fullName}, kept in one conversation. Your
+                  replies arrive in their Messages and light up the bell on their Home screen.
                 </p>
                 <ConversationThread
                   profileId={profile.id}
@@ -1224,7 +1227,9 @@ export function CustomerProfileSheet({
               />
 
               <section className="border-t border-border pt-6">
-                <h4 className="mb-3 font-display text-lg font-semibold">Credit transaction history</h4>
+                <h4 className="mb-3 font-display text-lg font-semibold">
+                  Credit transaction history
+                </h4>
                 {creditTransactions.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No credit rows yet.</p>
                 ) : (
@@ -1249,8 +1254,8 @@ export function CustomerProfileSheet({
                                 : pay === "manual_studio"
                                   ? "Paid at Longkloof desk"
                                   : pay.length > 24
-                                ? `${pay.slice(0, 12)}…${pay.slice(-6)}`
-                                : pay;
+                                    ? `${pay.slice(0, 12)}…${pay.slice(-6)}`
+                                    : pay;
                           const assigned =
                             tx.created_at != null ? formatStudioDateTime(tx.created_at) : "—";
                           return (
@@ -1313,7 +1318,9 @@ export function CustomerProfileSheet({
                                 {(b as { class_id?: string | null }).class_id ? (
                                   <Link
                                     to="/admin/bookings/$classId"
-                                    params={{ classId: String((b as { class_id?: string }).class_id) }}
+                                    params={{
+                                      classId: String((b as { class_id?: string }).class_id),
+                                    }}
                                     onClick={() => onOpenChange(false)}
                                     className="underline-offset-2 hover:underline"
                                     title="Open this class's booking list"
@@ -1340,11 +1347,13 @@ export function CustomerProfileSheet({
                                     b.status === "attended" &&
                                       "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/40",
                                     b.status === "confirmed" && "bg-neutral-100 text-neutral-800",
-                                    b.status === "cancelled" && "bg-destructive/15 text-destructive",
+                                    b.status === "cancelled" &&
+                                      "bg-destructive/15 text-destructive",
                                     b.status === "no-show" && "bg-amber-500/15 text-amber-800",
                                   )}
                                 >
-                                  {b.status === "cancelled" && (b as { late_cancel?: boolean | null }).late_cancel
+                                  {b.status === "cancelled" &&
+                                  (b as { late_cancel?: boolean | null }).late_cancel
                                     ? "late cancel"
                                     : b.status}
                                 </span>
@@ -1388,7 +1397,9 @@ export function CustomerProfileSheet({
                     onClick={() => setShowAllBookings((v) => !v)}
                     className="mt-2 text-xs font-semibold text-[#3d4f36] underline"
                   >
-                    {showAllBookings ? "Show latest 20" : `Show all ${matchingBookings.length} bookings`}
+                    {showAllBookings
+                      ? "Show latest 20"
+                      : `Show all ${matchingBookings.length} bookings`}
                   </button>
                 ) : null}
               </section>
@@ -1427,8 +1438,8 @@ export function CustomerProfileSheet({
               ) : null}
               {profile.deleted_at ? (
                 <p className="border-t border-border pt-6 text-sm text-muted-foreground">
-                  Deleted on {new Date(profile.deleted_at).toLocaleDateString("en-ZA")}. Login removed
-                  and contact details wiped.
+                  Deleted on {new Date(profile.deleted_at).toLocaleDateString("en-ZA")}. Login
+                  removed and contact details wiped.
                 </p>
               ) : null}
             </div>
@@ -1716,8 +1727,12 @@ export function CustomerProfileSheet({
           {topUpCredit ? (
             <div className="grid gap-4 py-2">
               <p className="text-sm text-muted-foreground">
-                Add credits to <span className="font-medium text-foreground">{topUpCredit.product_name ?? "this package"}</span>
-                . Current balance: {topUpCredit.credits_remaining ?? 0} / {topUpCredit.credits_total ?? 0}
+                Add credits to{" "}
+                <span className="font-medium text-foreground">
+                  {topUpCredit.product_name ?? "this package"}
+                </span>
+                . Current balance: {topUpCredit.credits_remaining ?? 0} /{" "}
+                {topUpCredit.credits_total ?? 0}
               </p>
               <div className="grid gap-1.5">
                 <Label htmlFor="top-up-amount">Credits to add</Label>
@@ -1748,13 +1763,16 @@ export function CustomerProfileSheet({
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={removeCreditId !== null} onOpenChange={(o) => !o && setRemoveCreditId(null)}>
+      <AlertDialog
+        open={removeCreditId !== null}
+        onOpenChange={(o) => !o && setRemoveCreditId(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove package?</AlertDialogTitle>
             <AlertDialogDescription>
-              Remove {removeCreditTarget?.product_name ?? "this package"} from {fullName}? This cannot
-              be undone.
+              Remove {removeCreditTarget?.product_name ?? "this package"} from {fullName}? This
+              cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
