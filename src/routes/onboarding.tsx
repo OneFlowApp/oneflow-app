@@ -51,7 +51,10 @@ export const Route = createFileRoute("/onboarding")({
 /** Cape Town gets the free first class (with a South African mobile number). */
 const LOCATION_OPTIONS = [
   "Cape Town",
-  "Elsewhere in South Africa",
+  "Johannesburg",
+  "Durban",
+  "Pretoria",
+  "Other South African city",
   "Outside South Africa",
 ] as const;
 
