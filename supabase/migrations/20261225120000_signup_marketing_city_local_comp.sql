@@ -2,8 +2,9 @@
 -- 1. Marketing opt-in is stored on the member's profile, with when it last changed.
 -- 2. Age is worked out from date of birth (no longer asked separately).
 -- 3. The free first class (welcome comp) only goes to members in Cape Town with a South African
---    mobile number. Location is now chosen from: Cape Town / Elsewhere in South Africa /
---    Outside South Africa.
+--    mobile number. Location is now chosen from: Cape Town / Johannesburg / Durban / Pretoria /
+--    Other South African city / Outside South Africa.
+-- 4. Existing members start opted in to marketing; they can switch it off in Me -> Settings.
 
 alter table public.profiles add column if not exists marketing_opt_in boolean not null default false;
 alter table public.profiles add column if not exists marketing_opt_in_at timestamptz;
@@ -28,6 +29,9 @@ drop trigger if exists profiles_stamp_marketing_and_age on public.profiles;
 create trigger profiles_stamp_marketing_and_age
   before insert or update of marketing_opt_in, date_of_birth on public.profiles
   for each row execute function public.profiles_stamp_marketing_and_age();
+
+-- Existing members: opted in (Jeanae's decision, 25 Dec). The trigger above stamps the date.
+update public.profiles set marketing_opt_in = true where marketing_opt_in = false and marketing_opt_in_at is null;
 
 -- South African mobile: 06x/07x/08x and 9 more digits, or the same with +27 / 27 in front.
 create or replace function public.is_sa_mobile(p_phone text)
@@ -81,9 +85,11 @@ exception when others then
 end;
 $$;
 
--- Check: should show both new columns and "locals only".
+-- Check: should show both new columns, "locals only" and how many members are opted in.
 select 'column' as what, column_name as detail from information_schema.columns
  where table_schema = 'public' and table_name = 'profiles' and column_name in ('marketing_opt_in', 'marketing_opt_in_at')
 union all
 select 'welcome comp', case when prosrc like '%is_sa_mobile%' then 'locals only' else 'old version' end
-  from pg_proc where proname = 'grant_welcome_comp';
+  from pg_proc where proname = 'grant_welcome_comp'
+union all
+select 'members opted in', count(*)::text from public.profiles where marketing_opt_in;
