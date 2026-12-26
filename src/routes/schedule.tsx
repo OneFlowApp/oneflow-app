@@ -827,26 +827,26 @@ function ScheduleRow({
             ? onWaitlist
               ? "On waitlist"
               : "Waitlist"
-            : isFreeClass
-              ? "Book free"
-              : "Book";
+            : "Book";
+  // "6:00 am" like Mindbody, on one line.
+  const shortTime = timeLabel.replace(/^0(\d)/, "$1").toLowerCase();
+  const metaBits: string[] = [session.location?.trim() || ""].filter(Boolean);
 
   // Compact list row (like Mindbody): time on the left, class in the middle, location + Book on the right.
   return (
     <div
       className={cn(
-        "flex gap-3 border-l-[3px] px-3 py-2.5",
-        typeTheme.tint,
+        "flex items-start gap-3 border-l-[3px] bg-card py-3 pl-2.5 pr-3",
         isPast && "opacity-55 saturate-50",
       )}
       style={{ borderLeftColor: typeTheme.accent }}
     >
-      <div className="w-[58px] shrink-0 pt-0.5">
-        <p className="text-[13px] font-semibold leading-tight tabular-nums text-foreground">
-          {timeLabel}
+      <div className="w-[56px] shrink-0">
+        <p className="whitespace-nowrap text-[13px] font-semibold leading-tight tabular-nums text-foreground">
+          {shortTime}
         </p>
-        <p className="text-[11px] leading-tight text-muted-foreground tabular-nums">
-          ({durationMin} min)
+        <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground tabular-nums">
+          {durationMin} min
         </p>
         {zoneLabel ? (
           <p className="text-[10px] leading-tight text-muted-foreground/80">{zoneLabel}</p>
@@ -854,7 +854,7 @@ function ScheduleRow({
       </div>
 
       <div className="min-w-0 flex-1">
-        <h3 className="font-display text-[15px] font-semibold leading-snug tracking-tight break-words text-foreground">
+        <h3 className="text-[14px] font-semibold leading-snug break-words text-foreground">
           {classTitle(session)}
         </h3>
         {guideName ? (
@@ -864,29 +864,26 @@ function ScheduleRow({
               e.stopPropagation();
               setGuideOpen(true);
             }}
-            className="text-left text-xs font-medium leading-snug underline decoration-dotted underline-offset-2"
-            style={{ color: SAGE }}
+            className="block text-left text-[12px] leading-snug text-muted-foreground"
           >
             w/ {guideName}
           </button>
         ) : null}
-        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            <MapPin className="h-3 w-3 shrink-0" aria-hidden />
-            {session.location}
-          </span>
-          {/guided/i.test(badgeType) ? <TypeBadge type={badgeType} size="sm" /> : null}
-          {isFreeClass && (
-            <span className="inline-flex rounded-full bg-[#a3b693]/25 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d4f36]">
-              FREE
+        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+          {metaBits.join(" · ")}
+          {/guided/i.test(badgeType) ? (
+            <span className="font-semibold text-[#3d4f36]">
+              {metaBits.length ? " · " : ""}
+              {/unguided/i.test(badgeType) ? "Unguided" : "Guided"}
             </span>
-          )}
-          {almostFull && !full && !isPast && (
-            <span className="inline-flex rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold text-orange-700">
-              Almost full
-            </span>
-          )}
-        </div>
+          ) : null}
+          {isFreeClass ? (
+            <span className="font-semibold text-[#3d4f36]"> · Complimentary</span>
+          ) : null}
+          {almostFull && !full && !isPast ? (
+            <span className="font-semibold text-orange-700"> · Almost full</span>
+          ) : null}
+        </p>
         <GuideCardSheet
           classId={guideOpen ? session.id : null}
           fallbackName={guideName}
@@ -895,27 +892,27 @@ function ScheduleRow({
         />
 
         {(session as { comp_wellzone?: boolean | null }).comp_wellzone ? (
-          <p className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#d4af37] px-2 py-0.5 text-[10px] font-bold text-[#2b2205] ring-1 ring-[#f3dc8a]">
-            <Sparkles className="h-3 w-3" aria-hidden />
-            Free Wellzone straight after class
+          <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#8a6d0f]">
+            <Sparkles className="h-3 w-3 shrink-0" aria-hidden />
+            Complimentary Wellzone after class
           </p>
         ) : null}
 
         {friendsGoing.length > 0 ? (
-          <div className="mt-1.5 flex items-center gap-2">
-            <div className="flex -space-x-2">
+          <div className="mt-1 flex items-center gap-1.5">
+            <div className="flex -space-x-1.5">
               {friendsGoing.slice(0, 3).map((f) =>
                 f.avatar_url?.trim() ? (
                   <img
                     key={f.friend_id}
                     src={f.avatar_url}
                     alt=""
-                    className="h-5 w-5 rounded-full border-2 border-card object-cover"
+                    className="h-4 w-4 rounded-full border border-card object-cover"
                   />
                 ) : (
                   <span
                     key={f.friend_id}
-                    className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-card bg-[#a3b693] text-[9px] font-bold text-white"
+                    className="flex h-4 w-4 items-center justify-center rounded-full border border-card bg-[#a3b693] text-[8px] font-bold text-white"
                     aria-hidden
                   >
                     {(f.first_name?.trim() || "F").charAt(0).toUpperCase()}
@@ -930,10 +927,10 @@ function ScheduleRow({
         ) : null}
 
         {desc ? (
-          <div className="mt-1 min-w-0">
+          <div className="mt-0.5 min-w-0">
             <p
               className={cn(
-                "text-[11px] leading-snug text-muted-foreground",
+                "text-[11px] leading-snug text-muted-foreground/90",
                 !descExpanded && "line-clamp-1",
               )}
             >
@@ -956,23 +953,19 @@ function ScheduleRow({
         ) : null}
       </div>
 
-      <div className="flex shrink-0 flex-col items-end justify-between gap-2">
+      <div className="flex shrink-0 flex-col items-end gap-2">
         <LocationPill asLink />
         <button
           type="button"
           onClick={onReserve}
           disabled={!canReserve && !canWaitlist}
           className={cn(
-            "min-w-[76px] rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-opacity",
+            "min-w-[68px] rounded-md border px-3 py-1 text-[12px] font-semibold whitespace-nowrap transition-opacity",
             isPast || alreadyBooked || hasOverlap || closedLabel
-              ? "cursor-not-allowed bg-muted text-muted-foreground"
-              : canWaitlist
-                ? onWaitlist
-                  ? "border border-[#a3b693]/60 bg-[#e8efe3] text-[#3d4f36] active:opacity-90"
-                  : "border border-[#a3b693]/60 bg-card text-[#3d4f36] active:opacity-90"
-                : isFreeClass
-                  ? "bg-[#a3b693] text-white active:opacity-90"
-                  : "bg-primary text-primary-foreground active:opacity-90",
+              ? "cursor-not-allowed border-transparent bg-muted text-muted-foreground"
+              : canWaitlist && onWaitlist
+                ? "border-[#3d4f36]/30 bg-[#e8efe3] text-[#3d4f36] active:opacity-80"
+                : "border-[#3d4f36]/45 bg-[#eef3ea] text-[#3d4f36] active:opacity-80",
           )}
         >
           {buttonLabel}

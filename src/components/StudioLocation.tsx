@@ -82,12 +82,12 @@ export function mapEmbedUrl(address: string): string {
 /** The clear "@Longkloof" pill on class cards and the booking sheet. */
 export function LocationPill({ className, asLink }: { className?: string; asLink?: boolean }) {
   const cls = cn(
-    "inline-flex items-center gap-1 rounded-full bg-[#252b23] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white",
+    "inline-flex items-center gap-0.5 rounded-full bg-[#252b23] px-1.5 py-[1px] text-[9px] font-semibold tracking-wide text-white",
     className,
   );
   const inner = (
     <>
-      <MapPin className="h-3 w-3" aria-hidden />@{STUDIO_BRANCH}
+      <MapPin className="h-2.5 w-2.5" aria-hidden />@{STUDIO_BRANCH}
     </>
   );
   if (!asLink) return <span className={cls}>{inner}</span>;
