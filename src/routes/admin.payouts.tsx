@@ -995,7 +995,7 @@ function PayoutsPage() {
       />
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="mb-4">
+        <TabsList className="mb-4 h-auto max-w-full flex-wrap justify-start">
           <TabsTrigger value="submitted">
             Submitted ({invoices.filter((i) => i.status === "pending").length})
           </TabsTrigger>
@@ -1209,94 +1209,169 @@ function InvoicesList({
       </div>
     );
   }
+  const actions = (i: InvoiceRow) =>
+    isAdmin ? (
+      <div className="flex justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+        {i.status === "pending" && onApprove && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1"
+            onClick={() => onApprove(i)}
+          >
+            <Check className="h-3.5 w-3.5" /> Approve
+          </Button>
+        )}
+        {i.status === "approved" && onMarkPaid && (
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1 bg-[#a3b693] text-white hover:bg-[#8fa67d]"
+            onClick={() => onMarkPaid(i)}
+          >
+            <Check className="h-3.5 w-3.5" /> Mark paid
+          </Button>
+        )}
+      </div>
+    ) : null;
+  const statusBadge = (i: InvoiceRow) => (
+    <span
+      className={cn(
+        "inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+        STATUS_BADGE[i.status],
+      )}
+    >
+      {i.status}
+    </span>
+  );
   return (
-    <div className="min-w-0 overflow-x-auto rounded-2xl border border-border bg-card">
-      <table className="w-full min-w-[720px] text-sm">
-        <thead className="bg-muted/40">
-          <tr className="text-left text-xs uppercase tracking-wider text-muted-foreground">
-            <th className="px-5 py-3 font-medium">Guide</th>
-            <th className="px-5 py-3 font-medium">Submitted</th>
-            <th className="px-5 py-3 font-medium">Period</th>
-            <th className="px-5 py-3 font-medium">Total</th>
-            <th className="px-5 py-3 font-medium">Status</th>
-            {isAdmin && <th className="px-5 py-3 text-right font-medium">Actions</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((i) => (
-            <tr
-              key={i.id}
-              role="link"
-              tabIndex={0}
-              onClick={() => onOpen(i)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onOpen(i);
-                }
-              }}
-              className="cursor-pointer border-t border-border hover:bg-muted/30"
-            >
-              <td className="px-5 py-3 font-semibold">
-                {i.guideName}
-                {showLate && isLateInvoice(i) ? (
-                  <span className="ml-2 rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-destructive">
-                    Late
-                  </span>
-                ) : null}
-              </td>
-              <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                {formatDate(i.submitted_at)}
-              </td>
-              <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                {i.period_start ? formatDay(i.period_start) : "—"} —{" "}
-                {i.period_end ? formatDay(i.period_end) : "—"}
-              </td>
-              <td className="whitespace-nowrap px-5 py-3 tabular-nums">
-                {formatRand(i.total_amount)}
-              </td>
-              <td className="px-5 py-3">
-                <span
-                  className={cn(
-                    "inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                    STATUS_BADGE[i.status],
-                  )}
-                >
-                  {i.status}
-                </span>
-              </td>
-              {isAdmin && (
-                <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                  <div className="flex justify-end gap-2">
-                    {i.status === "pending" && onApprove && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="gap-1"
-                        onClick={() => onApprove(i)}
-                      >
-                        <Check className="h-3.5 w-3.5" /> Approve
-                      </Button>
-                    )}
-                    {i.status === "approved" && onMarkPaid && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="gap-1 bg-[#a3b693] text-white hover:bg-[#8fa67d]"
-                        onClick={() => onMarkPaid(i)}
-                      >
-                        <Check className="h-3.5 w-3.5" /> Mark paid
-                      </Button>
-                    )}
-                  </div>
-                </td>
-              )}
+    <>
+      {/* Phones: one card per invoice, nothing cut off at the sides. */}
+      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card md:hidden">
+        {rows.map((i) => (
+          <div
+            key={i.id}
+            role="link"
+            tabIndex={0}
+            onClick={() => onOpen(i)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onOpen(i);
+              }
+            }}
+            className="cursor-pointer px-4 py-3 active:bg-muted/30"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-semibold leading-snug">
+                  {i.guideName}
+                  {showLate && isLateInvoice(i) ? (
+                    <span className="ml-2 rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-destructive">
+                      Late
+                    </span>
+                  ) : null}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {i.period_start ? formatDay(i.period_start) : "—"} –{" "}
+                  {i.period_end ? formatDay(i.period_end) : "—"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Submitted {formatDate(i.submitted_at)}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="font-semibold tabular-nums">{formatRand(i.total_amount)}</p>
+                <div className="mt-1">{statusBadge(i)}</div>
+              </div>
+            </div>
+            {isAdmin && (i.status === "pending" || i.status === "approved") ? (
+              <div className="mt-2">{actions(i)}</div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+
+      <div className="hidden min-w-0 overflow-x-auto rounded-2xl border border-border bg-card md:block">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead className="bg-muted/40">
+            <tr className="text-left text-xs uppercase tracking-wider text-muted-foreground">
+              <th className="px-5 py-3 font-medium">Guide</th>
+              <th className="px-5 py-3 font-medium">Submitted</th>
+              <th className="px-5 py-3 font-medium">Period</th>
+              <th className="px-5 py-3 font-medium">Total</th>
+              <th className="px-5 py-3 font-medium">Status</th>
+              {isAdmin && <th className="px-5 py-3 text-right font-medium">Actions</th>}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((i) => (
+              <tr
+                key={i.id}
+                role="link"
+                tabIndex={0}
+                onClick={() => onOpen(i)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onOpen(i);
+                  }
+                }}
+                className="cursor-pointer border-t border-border hover:bg-muted/30"
+              >
+                <td className="px-5 py-3 font-semibold">
+                  {i.guideName}
+                  {showLate && isLateInvoice(i) ? (
+                    <span className="ml-2 rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-destructive">
+                      Late
+                    </span>
+                  ) : null}
+                </td>
+                <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
+                  {formatDate(i.submitted_at)}
+                </td>
+                <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
+                  {i.period_start ? formatDay(i.period_start) : "—"} —{" "}
+                  {i.period_end ? formatDay(i.period_end) : "—"}
+                </td>
+                <td className="whitespace-nowrap px-5 py-3 tabular-nums">
+                  {formatRand(i.total_amount)}
+                </td>
+                <td className="px-5 py-3">{statusBadge(i)}</td>
+                {isAdmin && (
+                  <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex justify-end gap-2">
+                      {i.status === "pending" && onApprove && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="gap-1"
+                          onClick={() => onApprove(i)}
+                        >
+                          <Check className="h-3.5 w-3.5" /> Approve
+                        </Button>
+                      )}
+                      {i.status === "approved" && onMarkPaid && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="gap-1 bg-[#a3b693] text-white hover:bg-[#8fa67d]"
+                          onClick={() => onMarkPaid(i)}
+                        >
+                          <Check className="h-3.5 w-3.5" /> Mark paid
+                        </Button>
+                      )}
+                    </div>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
