@@ -13,7 +13,7 @@ import {
   STUDIO_AREA,
   directionsUrl,
   mapEmbedUrl,
-  useStudioAddress,
+  useStudioPlace,
 } from "@/components/StudioLocation";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FreeClassPolicyNote } from "@/components/FreeClassPolicyNote";
@@ -137,7 +137,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
   // Subscribe so a class-type rename repaints the sheet title.
   const { catalog } = useClassCatalog();
   const [guideOpen, setGuideOpen] = useState(false);
-  const studioAddress = useStudioAddress();
+  const { address: studioAddress, photoUrl: studioPhotoUrl } = useStudioPlace();
   // Until a member has been checked in at Longkloof once, every booking asks them to tick that
   // they know where the class is (with a map), so nobody goes to the wrong studio.
   const [locationAsk, setLocationAsk] = useState<null | (() => void)>(null);
@@ -1529,6 +1529,13 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {studioPhotoUrl ? (
+            <img
+              src={studioPhotoUrl}
+              alt={`${STUDIO_BRANCH_FULL} studio`}
+              className="h-44 w-full rounded-xl border border-border object-cover"
+            />
+          ) : null}
           <iframe
             title={`Map of ${STUDIO_BRANCH_FULL}`}
             src={mapEmbedUrl(studioAddress)}
