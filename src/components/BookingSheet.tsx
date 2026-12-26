@@ -2,8 +2,31 @@ import { useEffect, useState } from "react";
 import { trackSchedule } from "@/lib/metaPixel";
 import { addClassToCalendar } from "@/lib/addToCalendar";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Clock, MapPin, Users, Sparkles, UserPlus, Loader2, X } from "lucide-react";
+import { Clock, Users, Sparkles, UserPlus, Loader2, X } from "lucide-react";
 import { GuideCardSheet } from "@/components/GuideCardSheet";
+import {
+  LocationBlock,
+  STUDIO_BRANCH,
+  STUDIO_BRANCH_FULL,
+  hasAcknowledgedLocation,
+  rememberLocationAcknowledged,
+  STUDIO_AREA,
+  directionsUrl,
+  mapEmbedUrl,
+  useStudioPlace,
+} from "@/components/StudioLocation";
+import { Checkbox } from "@/components/ui/checkbox";
+import { FreeClassPolicyNote } from "@/components/FreeClassPolicyNote";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import {
   Sheet,
@@ -79,6 +102,7 @@ interface Credit {
   allowed_class_types: string[] | null;
   mat_access?: boolean | null;
   towel_access?: boolean | null;
+  yoco_payment_id?: string | null;
 }
 
 interface Props {
@@ -113,6 +137,28 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
   // Subscribe so a class-type rename repaints the sheet title.
   const { catalog } = useClassCatalog();
   const [guideOpen, setGuideOpen] = useState(false);
+  const { address: studioAddress, photoUrl: studioPhotoUrl } = useStudioPlace();
+  // Until a member has been checked in at Longkloof once, every booking asks them to tick that
+  // they know where the class is (with a map), so nobody goes to the wrong studio.
+  const [locationAsk, setLocationAsk] = useState<null | (() => void)>(null);
+  const [locationTicked, setLocationTicked] = useState(false);
+  const withLocationCheck = async (run: () => Promise<void>) => {
+    if (!userId || hasAcknowledgedLocation()) return run();
+    const { count, error } = await supabase
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("profile_id", userId)
+      .eq("status", "attended");
+    if (!error && (count ?? 0) > 0) {
+      rememberLocationAcknowledged();
+      return run();
+    }
+    setLocationTicked(false);
+    setLocationAsk(() => () => {
+      setLocationAsk(null);
+      void run();
+    });
+  };
   const [credits, setCredits] = useState<Credit[]>([]);
   const [selectedCredit, setSelectedCredit] = useState<string | null>(null);
   const [flowPoints, setFlowPoints] = useState(0);
@@ -241,6 +287,10 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
     !isPaidClassTicket &&
     !["sauna_journey", "wellzone"].includes(session.class_type.trim().toLowerCase());
   const needsTicketPurchase = isPaidClassTicket && !selectedCredit;
+  // Free class, or the free first class pass: the cancellation policy applies in full.
+  const isFreeBooking =
+    (isFreeClass && !selectedCredit && !usePoints) ||
+    credits.find((c) => c.id === selectedCredit)?.yoco_payment_id === "welcome_comp";
   const pointsValue = Math.floor(flowPoints / 100) * 10;
 
   const afterBookingConfirmed = async (bookingId: string) => {
@@ -262,6 +312,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
       location: session.location,
       matAddon: isFreeClass ? false : matAddon,
       towelAddon: isFreeClass ? false : towelAddon,
+      freeBooking: isFreeBooking,
     });
 
     console.info("[BookingSheet] invoking send-email for booking confirmation", {
@@ -901,15 +952,16 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
               <li className="flex items-center gap-2.5">
                 <Clock className="h-4 w-4" /> {durationMin} minutes
               </li>
-              <li className="flex items-center gap-2.5">
-                <MapPin className="h-4 w-4" /> {session.location}
-              </li>
               {capacityInfo.message ? (
                 <li className="flex items-center gap-2.5">
                   <Users className="h-4 w-4" /> {capacityInfo.message}
                 </li>
               ) : null}
             </ul>
+
+            <LocationBlock room={session.location} />
+
+            {isFreeBooking ? <FreeClassPolicyNote /> : null}
 
             {/reformer/i.test(`${session.class_type ?? ""} ${classTitle(session)}`) ? (
               <div className="mt-4 rounded-xl border border-[#e8923a]/50 bg-[#fff8f0] px-3 py-2.5 text-xs text-[#8a5a20]">
@@ -966,7 +1018,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
                             key={o.id}
                             type="button"
                             disabled={buyingPackId !== null}
-                            onClick={() => void buyPackAndBook(o.id)}
+                            onClick={() => void withLocationCheck(() => buyPackAndBook(o.id))}
                             className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-sm transition-colors hover:border-[#a3b693] disabled:opacity-60"
                           >
                             <span className="min-w-0">
@@ -1190,7 +1242,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
               <>
                 <button
                   type="button"
-                  onClick={() => void joinClassWaitlist()}
+                  onClick={() => void withLocationCheck(joinClassWaitlist)}
                   disabled={
                     waitlistBusy ||
                     (needsTicketPurchase ? false : !isFreeClass && !selectedCredit && !usePoints)
@@ -1211,7 +1263,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
               <>
                 <button
                   type="button"
-                  onClick={() => void confirm()}
+                  onClick={() => void withLocationCheck(confirm)}
                   disabled={loading || classIsPast}
                   className={cn(
                     "mt-6 w-full rounded-xl py-3.5 text-sm font-semibold transition-opacity active:opacity-90 disabled:opacity-50",
@@ -1460,6 +1512,60 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
           </div>
         </SheetContent>
       </Sheet>
+
+      <AlertDialog
+        open={locationAsk !== null}
+        onOpenChange={(next) => !next && setLocationAsk(null)}
+      >
+        <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Heads up: this class is at {STUDIO_BRANCH}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-1 text-left text-sm text-muted-foreground">
+                <p className="font-semibold text-foreground">
+                  {STUDIO_BRANCH_FULL} is in {STUDIO_AREA}, Cape Town.
+                </p>
+                {studioAddress ? <p>{studioAddress}</p> : null}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {studioPhotoUrl ? (
+            <img
+              src={studioPhotoUrl}
+              alt={`${STUDIO_BRANCH_FULL} studio`}
+              className="h-44 w-full rounded-xl border border-border object-cover"
+            />
+          ) : null}
+          <iframe
+            title={`Map of ${STUDIO_BRANCH_FULL}`}
+            src={mapEmbedUrl(studioAddress)}
+            loading="lazy"
+            className="h-44 w-full rounded-xl border border-border"
+          />
+          <a
+            href={directionsUrl(studioAddress)}
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs font-semibold text-[#3d4f36] underline underline-offset-2"
+          >
+            Open in Google Maps
+          </a>
+          <label className="flex items-start gap-2.5 rounded-xl border-2 border-[#252b23] bg-[#f4f2ee] px-3 py-3 text-sm font-semibold text-foreground">
+            <Checkbox
+              checked={locationTicked}
+              onCheckedChange={(v) => setLocationTicked(v === true)}
+              className="mt-0.5"
+            />
+            Yes, I&apos;m aware that this class is at {STUDIO_BRANCH}, {STUDIO_AREA}.
+          </label>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={!locationTicked} onClick={() => locationAsk?.()}>
+              Book
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

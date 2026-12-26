@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { StudioPhotoPanel } from "@/components/admin/StudioPhotoPanel";
 import { MembershipPerksPanel } from "@/components/admin/MembershipPerksPanel";
 import { AccessGroupsPanel } from "@/components/admin/PricingSetupPanels";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -380,9 +381,21 @@ function SettingsPage() {
       {
         section: "Weekly Gameboard",
         items: [
-          { key: "gameboard_min_goal" as SettingKey, label: "Lowest weekly goal that can play", type: "number" },
-          { key: "gameboard_expiry_days" as SettingKey, label: "Rewards expire after (days)", type: "number" },
-          { key: "gameboard_plays_gold" as SettingKey, label: "Plays a week for Gold cards", type: "number" },
+          {
+            key: "gameboard_min_goal" as SettingKey,
+            label: "Lowest weekly goal that can play",
+            type: "number",
+          },
+          {
+            key: "gameboard_expiry_days" as SettingKey,
+            label: "Rewards expire after (days)",
+            type: "number",
+          },
+          {
+            key: "gameboard_plays_gold" as SettingKey,
+            label: "Plays a week for Gold cards",
+            type: "number",
+          },
         ],
       },
     ],
@@ -427,6 +440,8 @@ function SettingsPage() {
             </div>
           </section>
         ))}
+
+        <StudioPhotoPanel />
 
         <AccessGroupsPanel />
 

@@ -104,6 +104,22 @@ function detailRow(label: string, value: unknown): string {
   return `<p style="font-size:14px;color:#555;padding:4px 0;margin:0;"><span style="font-weight:600;color:#2d2d2d;">${esc(label)}:</span> ${esc(value)}</p>`;
 }
 
+/** Every class booked in this app is at Longkloof: lead booking emails with where to go. */
+const STUDIO_BRANCH_FULL = "One Flow Longkloof";
+
+function locationBanner(address: string, room: string): string {
+  const q = address ? `${STUDIO_BRANCH_FULL}, ${address}` : `${STUDIO_BRANCH_FULL}, Gardens, Cape Town`;
+  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+  const roomText = room && room !== "One Flow Studio" ? ` · ${room}` : "";
+  return `<div style="border:2px solid #252b23;background:#f4f2ee;border-radius:10px;padding:14px 16px;margin:0 0 18px;">
+  <span style="display:inline-block;background:#252b23;color:#ffffff;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;letter-spacing:0.3px;">📍 @Longkloof</span>
+  <p style="font-size:16px;font-weight:700;color:#252b23;margin:8px 0 2px;">${esc(STUDIO_BRANCH_FULL)}, Gardens${esc(roomText)}</p>
+  ${address ? `<p style="font-size:14px;color:#555;margin:0 0 4px;">${esc(address)}</p>` : ""}
+  <p style="margin:6px 0 0;"></p>
+  <a href="${esc(maps)}" style="font-size:14px;font-weight:700;color:#3d4f36;">Get directions</a>
+</div>`;
+}
+
 function addonPill(text: string): string {
   return `<span style="display:inline-block;background:#a3b693;color:#fff;border-radius:20px;padding:4px 12px;font-size:12px;margin:4px 4px 0 0;">${esc(text)}</span>`;
 }
@@ -272,13 +288,21 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
   const location = String(data.location ?? "One Flow Studio");
   const studioAddress = String(data.studio_address ?? "").trim();
   const addressRow = studioAddress ? detailRow("Address", studioAddress) : "";
+  const whereBanner = locationBanner(studioAddress, location);
+  const num = (v: unknown, d: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : d;
+  };
+  const freeNote = data.free_booking
+    ? `<div style="background:#fff8f0;border-left:3px solid #e8923a;padding:12px 16px;border-radius:0;font-size:14px;color:#8a5a20;margin:16px 0;"><strong>This class is complimentary, but your spot is held for you.</strong> Please honour your class time. Cancel more than ${num(data.setting_late_cancel_window_minutes, 120) / 60} hours before at no cost. A late cancellation is R${num(data.setting_late_cancel_fee_zar, 100)} and a no-show is R${num(data.setting_no_show_fee_zar, 200)}, payable before your next booking.</div>`
+    : "";
   const isReformer = /reformer/i.test(`${className} ${String(data.class_type ?? "")}`);
   const socksNote = isReformer
     ? `<div style="background:#fff8f0;border-left:3px solid #e8923a;padding:12px 16px;border-radius:0 8px 8px 0;font-size:14px;color:#8a5a20;margin:16px 0;"><strong>Please remember to bring grippy socks.</strong> You will not be able to do the class without grippy socks.</div>`
     : "";
   const cal = calendarTimes(data);
   const calTitle = `One Flow: ${className}`;
-  const calWhere = ["One Flow", location, studioAddress].filter(Boolean).join(", ");
+  const calWhere = [STUDIO_BRANCH_FULL, location, studioAddress].filter(Boolean).join(", ");
   const calDetails = "Booked with One Flow. View or cancel: https://oneflow1.netlify.app/bookings";
   const calendarBlock = cal
     ? `<p style="font-size:14px;line-height:1.6;color:#444;margin:16px 0 0;"><a href="${esc(
@@ -295,9 +319,10 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
   if (template === "class_reminder_sauna") {
     const addons = [towelAddon ? addonPill("🟢 Towel rental booked") : ""].join("");
     return {
-      subject: `Reminder — ${className} starts in 1 hour (${time})`,
+      subject: `Reminder — ${className} starts in 1 hour (${time}) · Longkloof`,
       content: `
         <h2 style="font-size:22px;font-weight:600;color:#a3b693;margin:0 0 16px;">Class starts in 1 hour</h2>
+        ${whereBanner}
         <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">Your ${esc(className)} on ${esc(date)} at ${esc(time)} is coming up soon.</p>
         <div style="background:#f5f5f0;border-radius:8px;padding:16px 20px;margin:16px 0;">
           ${detailRow("Date", date)}
@@ -318,9 +343,10 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
       towelAddon ? addonPill("🟢 Towel rental booked") : "",
     ].join("");
     return {
-      subject: `Reminder — ${className} starts in 1 hour (${time})`,
+      subject: `Reminder — ${className} starts in 1 hour (${time}) · Longkloof`,
       content: `
         <h2 style="font-size:22px;font-weight:600;color:#a3b693;margin:0 0 16px;">Class starts in 1 hour</h2>
+        ${whereBanner}
         <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">Your ${esc(className)} class with ${esc(guideName)} starts at ${esc(time)} today.</p>
         <div style="background:#f5f5f0;border-radius:8px;padding:16px 20px;margin:16px 0;">
           ${detailRow("Class", className)}
@@ -342,15 +368,17 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
   if (template === "booking_confirmation_sauna") {
     const addons = [towelAddon ? addonPill("🟢 Towel rental booked") : ""].join("");
     return {
-      subject: "Booking Confirmed — Sauna Journey",
+      subject: "Booking Confirmed — Sauna Journey · Longkloof",
       content: `
         <h2 style="font-size:22px;font-weight:600;color:#a3b693;margin:0 0 16px;">Booking Confirmed</h2>
+        ${whereBanner}
         <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">Your Sauna Journey on ${esc(date)} at ${esc(time)} is confirmed.</p>
         <div style="background:#f5f5f0;border-radius:8px;padding:16px 20px;margin:16px 0;">
           ${detailRow("Date", date)}
           ${detailRow("Time", time)}
           ${addressRow}
         </div>
+        ${freeNote}
         <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">What to bring: shower towel only. No workout clothes needed.</p>
         ${addons ? `<div style="margin:8px 0 0;">${addons}</div>` : ""}
         ${calendarBlock}
@@ -409,9 +437,10 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
 
   if (template === "waitlist_promoted") {
     return {
-      subject: `A spot opened up — you're booked for ${className}`,
+      subject: `A spot opened up — you're booked for ${className} · Longkloof`,
       content: `
         <h2 style="font-size:22px;font-weight:600;color:#a3b693;margin:0 0 16px;">You're off the waitlist</h2>
+        ${whereBanner}
         <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">Good news — a spot opened up on <strong>${esc(className)}</strong> and we've booked you in from the waitlist.</p>
         <div style="background:#f5f5f0;border-radius:8px;padding:16px 20px;margin:16px 0;">
           ${detailRow("Class", className)}
@@ -434,9 +463,10 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
   }
 
   return {
-    subject: `Booking Confirmed — ${className}`,
+    subject: `Booking Confirmed — ${className} · Longkloof`,
     content: `
       <h2 style="font-size:22px;font-weight:600;color:#a3b693;margin:0 0 16px;">Booking Confirmed</h2>
+      ${whereBanner}
       <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">Your booking for ${esc(className)} on ${esc(date)} at ${esc(time)} with ${esc(guideName)} is confirmed.</p>
       <div style="background:#f5f5f0;border-radius:8px;padding:16px 20px;margin:16px 0;">
         ${detailRow("Class", className)}
@@ -447,6 +477,7 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
         ${addressRow}
       </div>
       ${socksNote}
+      ${freeNote}
       <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">What to bring: yoga mat (if not renting), water bottle, comfortable clothing.</p>
       ${addons ? `<div style="margin:8px 0 0;">${addons}</div>` : ""}
       ${calendarBlock}
@@ -598,6 +629,13 @@ serve(async (req) => {
         const sb: any = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
         const { data: addr } = await sb.from("studio_settings").select("value").eq("key", "studio_address").maybeSingle();
         if (addr?.value) emailData.studio_address = String(addr.value);
+        if (emailData.free_booking) {
+          const { data: fees } = await sb
+            .from("studio_settings")
+            .select("key, value")
+            .in("key", ["late_cancel_fee_zar", "no_show_fee_zar", "late_cancel_window_minutes"]);
+          for (const r of fees ?? []) emailData[`setting_${r.key}`] = r.value;
+        }
       } catch (_e) {
         /* address is optional */
       }
