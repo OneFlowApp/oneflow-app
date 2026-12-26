@@ -16,6 +16,7 @@ import {
   useStudioAddress,
 } from "@/components/StudioLocation";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FreeClassPolicyNote } from "@/components/FreeClassPolicyNote";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -101,6 +102,7 @@ interface Credit {
   allowed_class_types: string[] | null;
   mat_access?: boolean | null;
   towel_access?: boolean | null;
+  yoco_payment_id?: string | null;
 }
 
 interface Props {
@@ -285,6 +287,10 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
     !isPaidClassTicket &&
     !["sauna_journey", "wellzone"].includes(session.class_type.trim().toLowerCase());
   const needsTicketPurchase = isPaidClassTicket && !selectedCredit;
+  // Free class, or the free first class pass: the cancellation policy applies in full.
+  const isFreeBooking =
+    (isFreeClass && !selectedCredit && !usePoints) ||
+    credits.find((c) => c.id === selectedCredit)?.yoco_payment_id === "welcome_comp";
   const pointsValue = Math.floor(flowPoints / 100) * 10;
 
   const afterBookingConfirmed = async (bookingId: string) => {
@@ -306,6 +312,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
       location: session.location,
       matAddon: isFreeClass ? false : matAddon,
       towelAddon: isFreeClass ? false : towelAddon,
+      freeBooking: isFreeBooking,
     });
 
     console.info("[BookingSheet] invoking send-email for booking confirmation", {
@@ -953,6 +960,8 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
             </ul>
 
             <LocationBlock room={session.location} />
+
+            {isFreeBooking ? <FreeClassPolicyNote /> : null}
 
             {/reformer/i.test(`${session.class_type ?? ""} ${classTitle(session)}`) ? (
               <div className="mt-4 rounded-xl border border-[#e8923a]/50 bg-[#fff8f0] px-3 py-2.5 text-xs text-[#8a5a20]">

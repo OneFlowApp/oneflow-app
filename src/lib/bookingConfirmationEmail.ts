@@ -1,8 +1,5 @@
 /** Send-email template for a new booking (customer or admin walk-in). */
-import {
-  formatStudioDateLong,
-  formatStudioTime12Upper,
-} from "@/lib/timezone";
+import { formatStudioDateLong, formatStudioTime12Upper } from "@/lib/timezone";
 import { bookingConfirmationTemplateForClassType } from "@/lib/allowedClassTypes";
 
 export { bookingConfirmationTemplateForClassType };
@@ -17,6 +14,8 @@ export function bookingConfirmationEmailData(args: {
   location?: string | null;
   matAddon: boolean;
   towelAddon: boolean;
+  /** Free or comp class: the email adds the honour-your-spot / fees note. */
+  freeBooking?: boolean;
 }): Record<string, unknown> {
   const date = formatStudioDateLong(args.startsAtIso);
   const time = formatStudioTime12Upper(args.startsAtIso);
@@ -30,5 +29,6 @@ export function bookingConfirmationEmailData(args: {
     location: args.location?.trim() || "One Flow Studio",
     mat_addon: args.matAddon,
     towel_addon: args.towelAddon,
+    free_booking: args.freeBooking === true,
   };
 }

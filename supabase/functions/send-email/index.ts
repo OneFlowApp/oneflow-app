@@ -289,6 +289,13 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
   const studioAddress = String(data.studio_address ?? "").trim();
   const addressRow = studioAddress ? detailRow("Address", studioAddress) : "";
   const whereBanner = locationBanner(studioAddress, location);
+  const num = (v: unknown, d: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : d;
+  };
+  const freeNote = data.free_booking
+    ? `<div style="background:#fff8f0;border-left:3px solid #e8923a;padding:12px 16px;border-radius:0;font-size:14px;color:#8a5a20;margin:16px 0;"><strong>This class is complimentary, but your spot is held for you.</strong> Please honour your class time. Cancel more than ${num(data.setting_late_cancel_window_minutes, 120) / 60} hours before at no cost. A late cancellation is R${num(data.setting_late_cancel_fee_zar, 100)} and a no-show is R${num(data.setting_no_show_fee_zar, 200)}, payable before your next booking.</div>`
+    : "";
   const isReformer = /reformer/i.test(`${className} ${String(data.class_type ?? "")}`);
   const socksNote = isReformer
     ? `<div style="background:#fff8f0;border-left:3px solid #e8923a;padding:12px 16px;border-radius:0 8px 8px 0;font-size:14px;color:#8a5a20;margin:16px 0;"><strong>Please remember to bring grippy socks.</strong> You will not be able to do the class without grippy socks.</div>`
@@ -371,6 +378,7 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
           ${detailRow("Time", time)}
           ${addressRow}
         </div>
+        ${freeNote}
         <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">What to bring: shower towel only. No workout clothes needed.</p>
         ${addons ? `<div style="margin:8px 0 0;">${addons}</div>` : ""}
         ${calendarBlock}
@@ -469,6 +477,7 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
         ${addressRow}
       </div>
       ${socksNote}
+      ${freeNote}
       <p style="font-size:15px;line-height:1.6;color:#444;margin:0 0 12px;">What to bring: yoga mat (if not renting), water bottle, comfortable clothing.</p>
       ${addons ? `<div style="margin:8px 0 0;">${addons}</div>` : ""}
       ${calendarBlock}
@@ -620,6 +629,13 @@ serve(async (req) => {
         const sb: any = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
         const { data: addr } = await sb.from("studio_settings").select("value").eq("key", "studio_address").maybeSingle();
         if (addr?.value) emailData.studio_address = String(addr.value);
+        if (emailData.free_booking) {
+          const { data: fees } = await sb
+            .from("studio_settings")
+            .select("key, value")
+            .in("key", ["late_cancel_fee_zar", "no_show_fee_zar", "late_cancel_window_minutes"]);
+          for (const r of fees ?? []) emailData[`setting_${r.key}`] = r.value;
+        }
       } catch (_e) {
         /* address is optional */
       }
