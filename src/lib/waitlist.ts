@@ -66,10 +66,16 @@ export async function joinWaitlist(args: {
         args.paymentMethod === "flow_points" ? (args.flowPointsPledged ?? 100) : null,
       status: "waiting",
     })
-    .select("id, class_id, status, joined_at, payment_method, credit_id, flow_points_pledged, promoted_booking_id")
+    .select(
+      "id, class_id, status, joined_at, payment_method, credit_id, flow_points_pledged, promoted_booking_id",
+    )
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    // Already on this class's waitlist (a second tap, or an older tab).
+    if (error.code === "23505") throw new Error("You're already on the waitlist for this class.");
+    throw new Error(error.message);
+  }
   if (!data) throw new Error("Could not join waitlist");
 
   const raw = data as RawEntry;
@@ -208,10 +214,7 @@ export async function fetchClassWaitlistRoster(classId: string): Promise<Waitlis
       | { first_name: string | null; last_name: string | null; avatar_url: string | null }
       | { first_name: string | null; last_name: string | null; avatar_url: string | null }[]
       | null;
-    user_credits:
-      | { product_name: string | null }
-      | { product_name: string | null }[]
-      | null;
+    user_credits: { product_name: string | null } | { product_name: string | null }[] | null;
   }>;
 
   return rows.map((raw, idx) => {
@@ -233,10 +236,7 @@ export async function fetchClassWaitlistRoster(classId: string): Promise<Waitlis
 }
 
 /** 1-based position in the waiting queue for this class. Returns 0 if not waiting. */
-async function fetchWaitlistPosition(args: {
-  entryId: string;
-  classId: string;
-}): Promise<number> {
+async function fetchWaitlistPosition(args: { entryId: string; classId: string }): Promise<number> {
   const { data, error } = await supabase
     .from("waitlist_entries")
     .select("id, joined_at")

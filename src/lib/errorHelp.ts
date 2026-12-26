@@ -163,6 +163,18 @@ function isConnectionDrop(message: unknown): boolean {
 
 const CONNECTION_LOST = "Connection lost. Please check your signal and try again.";
 
+/**
+ * "permission denied for table/function …" while signed out: the sign-in on this device ran out
+ * (often after a password change on another device). Not an app fault: ask them to sign in again.
+ */
+let signedIn = true;
+function isSignedOutPermission(message: unknown): boolean {
+  const text = errorText(message);
+  if (!/permission denied for (table|function|relation|schema)/i.test(text)) return false;
+  return /\bto anon\b/i.test(text) || !signedIn;
+}
+const SIGNED_OUT = "Your sign-in has expired. Please sign in again.";
+
 // Set when the page starts reloading or closing: requests cut off then need no message.
 let leavingPage = false;
 
@@ -174,6 +186,12 @@ export function installErrorHelp() {
   void supabase.rpc("studio_whatsapp_number").then(({ data }) => {
     const d = whatsappDigits(typeof data === "string" ? data : null);
     if (d) studioDigits = d;
+  });
+  void supabase.auth.getSession().then(({ data }) => {
+    signedIn = Boolean(data.session);
+  });
+  supabase.auth.onAuthStateChange((_event, session) => {
+    signedIn = Boolean(session);
   });
   window.addEventListener("beforeunload", () => {
     leavingPage = true;
@@ -192,6 +210,18 @@ export function installErrorHelp() {
     if (isConnectionDrop(message)) {
       if (leavingPage) return "";
       return original(CONNECTION_LOST, { duration: 6000, id: "connection-lost" });
+    }
+    if (isSignedOutPermission(message)) {
+      return original(SIGNED_OUT, {
+        duration: 10000,
+        id: "signed-out",
+        action: {
+          label: "Sign in",
+          onClick: () => {
+            window.location.assign("/auth");
+          },
+        },
+      });
     }
     logError(message);
     return original(message, {
