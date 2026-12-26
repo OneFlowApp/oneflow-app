@@ -178,10 +178,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <main
           data-admin-scroll
           className={cn(
-            "min-h-0 flex-1 scroll-touch px-4 py-5 md:px-6 md:py-8",
+            "min-h-0 min-w-0 flex-1 scroll-touch px-4 py-5 md:px-6 md:py-8",
             isCheckInKiosk
               ? "flex flex-col overflow-hidden max-[599px]:overflow-y-auto max-[599px]:scroll-touch py-3 md:py-4"
-              : "overflow-y-auto",
+              : // overflow-x-hidden: a too-wide block no longer lets the whole page slide sideways on phones.
+                "overflow-y-auto overflow-x-hidden",
           )}
         >
           {viewOnly ? (
@@ -189,8 +190,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
               role="note"
               className="mb-4 rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100"
             >
-              <span className="font-semibold">View only.</span> You can look at this page, but changes
-              you make here will not be saved.
+              <span className="font-semibold">View only.</span> You can look at this page, but
+              changes you make here will not be saved.
             </div>
           ) : null}
           {children}
