@@ -18,7 +18,16 @@ export const Route = createFileRoute("/auth/reset-password")({
   component: ResetPasswordPage,
 });
 
-type Gate = "loading" | "ready" | "invalid";
+type Gate = "loading" | "confirm" | "ready" | "invalid";
+
+/** Supabase sends people back with ?error=… / #error=… when a link was already used or expired. */
+function linkErrorInUrl(): boolean {
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const query = new URLSearchParams(window.location.search);
+  return Boolean(
+    hash.get("error") || hash.get("error_code") || query.get("error") || query.get("error_code"),
+  );
+}
 
 function readAuthTypeFromUrl(): string | null {
   const hashParams = new URLSearchParams(
@@ -48,6 +57,22 @@ export default function ResetPasswordPage() {
     });
 
     (async () => {
+      if (linkErrorInUrl()) {
+        setGate("invalid");
+        return;
+      }
+
+      // New-style link (?token_hash=…&type=recovery): nothing is used up until the member presses
+      // Continue, so email scanners that open the link first can't spoil it.
+      const tokenParams = new URLSearchParams(window.location.search);
+      if (
+        tokenParams.get("token_hash") &&
+        (tokenParams.get("type") ?? "").toLowerCase() === "recovery"
+      ) {
+        setGate("confirm");
+        return;
+      }
+
       const hadRecoveryInUrl = (readAuthTypeFromUrl() ?? "").toLowerCase() === "recovery";
 
       const queryParams = new URLSearchParams(window.location.search);
@@ -77,13 +102,18 @@ export default function ResetPasswordPage() {
 
       if (!session) {
         setGate("invalid");
-        toast.error("This reset link is invalid or has expired. Request a new one from sign-in.");
         return;
       }
 
-      // Any signed-in session may set a new password here. Before, a session that didn't look like a
-      // fresh reset (already signed in, or the reset marker was lost) got "not a valid password-reset
-      // session" and was stuck, though Supabase lets a signed-in member change their password anyway.
+      // Any signed-in session may set a new password here, but check it with the server first: a
+      // sign-in saved on the phone can have run out, and then saving the password fails with
+      // "Auth session missing".
+      const { data: checked, error: checkErr } = await supabase.auth.getUser();
+      if (!alive) return;
+      if (checkErr || !checked.user) {
+        setGate("invalid");
+        return;
+      }
       setGate("ready");
     })();
 
@@ -92,6 +122,24 @@ export default function ResetPasswordPage() {
       subscription.unsubscribe();
     };
   }, [navigate]);
+
+  const [confirming, setConfirming] = useState(false);
+  const confirmLink = async () => {
+    const tokenHash = new URLSearchParams(window.location.search).get("token_hash");
+    if (!tokenHash) {
+      setGate("invalid");
+      return;
+    }
+    setConfirming(true);
+    const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
+    setConfirming(false);
+    if (error) {
+      setGate("invalid");
+      return;
+    }
+    window.history.replaceState({}, "", "/auth/reset-password");
+    setGate("ready");
+  };
 
   const submit = async () => {
     if (!password.trim() || !confirm.trim()) {
@@ -110,6 +158,10 @@ export default function ResetPasswordPage() {
     const { error } = await supabase.auth.updateUser({ password });
     setSubmitting(false);
     if (error) {
+      if (/session missing|not authenticated|jwt|expired/i.test(error.message ?? "")) {
+        setGate("invalid");
+        return;
+      }
       toast.error(error.message || "Could not update password. Try again or request a new link.");
       return;
     }
@@ -136,10 +188,25 @@ export default function ResetPasswordPage() {
             <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden />
             <p className="text-sm text-muted-foreground">Verifying reset link…</p>
           </div>
+        ) : gate === "confirm" ? (
+          <div className="mt-8 space-y-4 text-center">
+            <p className="text-sm text-muted-foreground">
+              Press continue to choose your new password.
+            </p>
+            <Button
+              type="button"
+              className="h-11 w-full text-base"
+              disabled={confirming}
+              onClick={() => void confirmLink()}
+            >
+              {confirming ? "Checking…" : "Continue"}
+            </Button>
+          </div>
         ) : gate === "invalid" ? (
           <div className="mt-8 space-y-4 text-center">
             <p className="text-sm text-muted-foreground">
-              This reset link is invalid or has expired. Request a new one from the sign-in page.
+              This reset link has expired or was already used. Request a new one from the sign-in
+              page and open the newest email.
             </p>
             <Button type="button" className="w-full" onClick={() => navigate({ to: "/auth" })}>
               Back to sign in
