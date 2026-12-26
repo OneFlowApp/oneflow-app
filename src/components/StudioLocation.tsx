@@ -80,16 +80,28 @@ export function mapEmbedUrl(address: string): string {
 }
 
 /** The clear "@Longkloof" pill on class cards and the booking sheet. */
-export function LocationPill({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-full bg-[#252b23] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white",
-        className,
-      )}
-    >
+export function LocationPill({ className, asLink }: { className?: string; asLink?: boolean }) {
+  const cls = cn(
+    "inline-flex items-center gap-1 rounded-full bg-[#252b23] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white",
+    className,
+  );
+  const inner = (
+    <>
       <MapPin className="h-3 w-3" aria-hidden />@{STUDIO_BRANCH}
-    </span>
+    </>
+  );
+  if (!asLink) return <span className={cls}>{inner}</span>;
+  return (
+    <a
+      href={STUDIO_MAPS_URL}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      aria-label={`${STUDIO_BRANCH_FULL} on Google Maps`}
+      className={cn(cls, "active:opacity-80")}
+    >
+      {inner}
+    </a>
   );
 }
 
