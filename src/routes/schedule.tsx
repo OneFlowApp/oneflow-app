@@ -673,14 +673,17 @@ export default function SchedulePage() {
                 </button>
               </div>
             ) : (
-              <div ref={classListRef} className="space-y-3">
+              <div
+                ref={classListRef}
+                className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+              >
                 {filteredClasses.map((c, idx) => {
                   const classIsPast = selectedDayIsPast || isPastScheduleClass(c.starts_at, nowMs);
                   const overlapBooking = findOverlappingBooking(c, bookedIntervals, c.id);
                   return (
                     <div key={c.id}>
                       {timeLineIndex === idx ? (
-                        <div data-schedule-now-line className="mb-3">
+                        <div data-schedule-now-line className="py-1">
                           <CurrentTimeLine />
                         </div>
                       ) : null}
@@ -810,175 +813,171 @@ function ScheduleRow({
     (bookingsClosed || (full && waitlistClosed));
   const isFreeClass = session.is_free === true || isFreeBeginnerClass(session.class_type);
 
+  const buttonLabel = isPast
+    ? "Past"
+    : alreadyBooked
+      ? "Booked"
+      : closedLabel
+        ? bookingsClosed
+          ? "Closed"
+          : "Full"
+        : hasOverlap
+          ? "Clash"
+          : full
+            ? onWaitlist
+              ? "On waitlist"
+              : "Waitlist"
+            : isFreeClass
+              ? "Book free"
+              : "Book";
+
+  // Compact list row (like Mindbody): time on the left, class in the middle, location + Book on the right.
   return (
     <div
       className={cn(
-        "rounded-xl border border-border border-l-4 bg-card px-3.5 py-3",
+        "flex gap-3 border-l-[3px] px-3 py-2.5",
         typeTheme.tint,
         isPast && "opacity-55 saturate-50",
       )}
       style={{ borderLeftColor: typeTheme.accent }}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <LocationPill />
-            {isFreeClass && (
-              <span className="inline-flex rounded-full bg-[#a3b693]/25 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d4f36]">
-                FREE
-              </span>
-            )}
-            {almostFull && !full && !isPast && (
-              <span className="inline-flex rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold text-orange-700">
-                Almost full
-              </span>
-            )}
-          </div>
-          <h3 className="font-display text-sm font-semibold leading-snug tracking-tight break-words text-foreground">
-            {classTitle(session)}
-          </h3>
-          {guideName ? (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setGuideOpen(true);
-              }}
-              className="mt-0.5 text-left text-xs font-medium leading-snug underline decoration-dotted underline-offset-2"
-              style={{ color: SAGE }}
-            >
-              {guideName}
-            </button>
-          ) : null}
-        </div>
-        {/* Only the Guided / Unguided pill: other type pills repeat the class name. */}
-        {/guided/i.test(badgeType) ? (
-          <TypeBadge type={badgeType} size="sm" className="shrink-0" />
+      <div className="w-[58px] shrink-0 pt-0.5">
+        <p className="text-[13px] font-semibold leading-tight tabular-nums text-foreground">
+          {timeLabel}
+        </p>
+        <p className="text-[11px] leading-tight text-muted-foreground tabular-nums">
+          ({durationMin} min)
+        </p>
+        {zoneLabel ? (
+          <p className="text-[10px] leading-tight text-muted-foreground/80">{zoneLabel}</p>
         ) : null}
       </div>
-      <GuideCardSheet
-        classId={guideOpen ? session.id : null}
-        fallbackName={guideName}
-        open={guideOpen}
-        onOpenChange={setGuideOpen}
-      />
 
-      <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-relaxed text-muted-foreground">
-        <span className="inline-flex flex-wrap items-center gap-1 font-medium tabular-nums">
-          <Clock className="h-3 w-3 shrink-0" aria-hidden />
-          {timeLabel}
-          {zoneLabel ? (
-            <span className="font-normal text-muted-foreground/80">({zoneLabel})</span>
-          ) : null}
-        </span>
-        <span className="text-muted-foreground/40" aria-hidden>
-          ·
-        </span>
-        <span className="inline-flex min-w-0 items-center gap-1">
-          <MapPin className="h-3 w-3 shrink-0" aria-hidden />
-          <span className="break-words">{session.location}</span>
-        </span>
-        <span className="text-muted-foreground/40" aria-hidden>
-          ·
-        </span>
-        <span className="tabular-nums">{durationMin} mins</span>
-      </p>
-      {(session as { comp_wellzone?: boolean | null }).comp_wellzone ? (
-        <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#d4af37] px-2.5 py-1 text-[11px] font-bold text-[#2b2205] shadow-sm ring-1 ring-[#f3dc8a]">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden />
-          Free Wellzone straight after class
-        </p>
-      ) : null}
-
-      {friendsGoing.length > 0 ? (
-        <div className="mt-2 flex items-center gap-2">
-          <div className="flex -space-x-2">
-            {friendsGoing.slice(0, 3).map((f) =>
-              f.avatar_url?.trim() ? (
-                <img
-                  key={f.friend_id}
-                  src={f.avatar_url}
-                  alt=""
-                  className="h-5 w-5 rounded-full border-2 border-card object-cover"
-                />
-              ) : (
-                <span
-                  key={f.friend_id}
-                  className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-card bg-[#a3b693] text-[9px] font-bold text-white"
-                  aria-hidden
-                >
-                  {(f.first_name?.trim() || "F").charAt(0).toUpperCase()}
-                </span>
-              ),
-            )}
-          </div>
-          <p className="text-[11px] font-medium" style={{ color: SAGE }}>
-            {friendsGoingLabel(friendsGoing)}
-          </p>
-        </div>
-      ) : null}
-
-      {desc ? (
-        <div className="mt-2 min-w-0">
-          <p
-            className={cn(
-              "text-[11px] leading-snug text-muted-foreground",
-              !descExpanded && "line-clamp-2",
-            )}
+      <div className="min-w-0 flex-1">
+        <h3 className="font-display text-[15px] font-semibold leading-snug tracking-tight break-words text-foreground">
+          {classTitle(session)}
+        </h3>
+        {guideName ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setGuideOpen(true);
+            }}
+            className="text-left text-xs font-medium leading-snug underline decoration-dotted underline-offset-2"
+            style={{ color: SAGE }}
           >
-            {desc}
-          </p>
-          {(desc.length > 72 || descExpanded) && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setDescExpanded((v) => !v);
-              }}
-              className="mt-0.5 text-[11px] font-semibold"
-              style={{ color: SAGE }}
-            >
-              {descExpanded ? "Show less" : "Read more"}
-            </button>
+            w/ {guideName}
+          </button>
+        ) : null}
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <MapPin className="h-3 w-3 shrink-0" aria-hidden />
+            {session.location}
+          </span>
+          {/guided/i.test(badgeType) ? <TypeBadge type={badgeType} size="sm" /> : null}
+          {isFreeClass && (
+            <span className="inline-flex rounded-full bg-[#a3b693]/25 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d4f36]">
+              FREE
+            </span>
+          )}
+          {almostFull && !full && !isPast && (
+            <span className="inline-flex rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold text-orange-700">
+              Almost full
+            </span>
           )}
         </div>
-      ) : null}
+        <GuideCardSheet
+          classId={guideOpen ? session.id : null}
+          fallbackName={guideName}
+          open={guideOpen}
+          onOpenChange={setGuideOpen}
+        />
 
-      <button
-        type="button"
-        onClick={onReserve}
-        disabled={!canReserve && !canWaitlist}
-        className={cn(
-          "mt-2.5 w-full rounded-lg py-2 text-xs font-semibold transition-opacity",
-          isPast || alreadyBooked || hasOverlap || closedLabel
-            ? "cursor-not-allowed bg-muted text-muted-foreground"
-            : canWaitlist
-              ? onWaitlist
-                ? "border border-[#a3b693]/60 bg-[#e8efe3] text-[#3d4f36] active:opacity-90"
-                : "border border-[#a3b693]/60 bg-card text-[#3d4f36] active:opacity-90"
-              : isFreeClass
-                ? "bg-[#a3b693] text-white active:opacity-90"
-                : "bg-primary text-primary-foreground active:opacity-90",
-        )}
-      >
-        {isPast
-          ? "Past"
-          : alreadyBooked
-            ? "Booked"
-            : closedLabel
-              ? bookingsClosed
-                ? "Bookings closed"
-                : "Full · waitlist closed"
-              : hasOverlap
-                ? "Time conflict"
-                : full
-                  ? onWaitlist
-                    ? "On waitlist"
-                    : "Join Waitlist"
-                  : isFreeClass
-                    ? "Book Free"
-                    : "Reserve"}
-      </button>
+        {(session as { comp_wellzone?: boolean | null }).comp_wellzone ? (
+          <p className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#d4af37] px-2 py-0.5 text-[10px] font-bold text-[#2b2205] ring-1 ring-[#f3dc8a]">
+            <Sparkles className="h-3 w-3" aria-hidden />
+            Free Wellzone straight after class
+          </p>
+        ) : null}
+
+        {friendsGoing.length > 0 ? (
+          <div className="mt-1.5 flex items-center gap-2">
+            <div className="flex -space-x-2">
+              {friendsGoing.slice(0, 3).map((f) =>
+                f.avatar_url?.trim() ? (
+                  <img
+                    key={f.friend_id}
+                    src={f.avatar_url}
+                    alt=""
+                    className="h-5 w-5 rounded-full border-2 border-card object-cover"
+                  />
+                ) : (
+                  <span
+                    key={f.friend_id}
+                    className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-card bg-[#a3b693] text-[9px] font-bold text-white"
+                    aria-hidden
+                  >
+                    {(f.first_name?.trim() || "F").charAt(0).toUpperCase()}
+                  </span>
+                ),
+              )}
+            </div>
+            <p className="text-[11px] font-medium" style={{ color: SAGE }}>
+              {friendsGoingLabel(friendsGoing)}
+            </p>
+          </div>
+        ) : null}
+
+        {desc ? (
+          <div className="mt-1 min-w-0">
+            <p
+              className={cn(
+                "text-[11px] leading-snug text-muted-foreground",
+                !descExpanded && "line-clamp-1",
+              )}
+            >
+              {desc}
+            </p>
+            {(desc.length > 50 || descExpanded) && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDescExpanded((v) => !v);
+                }}
+                className="text-[11px] font-semibold"
+                style={{ color: SAGE }}
+              >
+                {descExpanded ? "Show less" : "Read more"}
+              </button>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex shrink-0 flex-col items-end justify-between gap-2">
+        <LocationPill asLink />
+        <button
+          type="button"
+          onClick={onReserve}
+          disabled={!canReserve && !canWaitlist}
+          className={cn(
+            "min-w-[76px] rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-opacity",
+            isPast || alreadyBooked || hasOverlap || closedLabel
+              ? "cursor-not-allowed bg-muted text-muted-foreground"
+              : canWaitlist
+                ? onWaitlist
+                  ? "border border-[#a3b693]/60 bg-[#e8efe3] text-[#3d4f36] active:opacity-90"
+                  : "border border-[#a3b693]/60 bg-card text-[#3d4f36] active:opacity-90"
+                : isFreeClass
+                  ? "bg-[#a3b693] text-white active:opacity-90"
+                  : "bg-primary text-primary-foreground active:opacity-90",
+          )}
+        >
+          {buttonLabel}
+        </button>
+      </div>
     </div>
   );
 }
