@@ -108,7 +108,7 @@ export async function fetchBookingSheetData(
     : supabase
         .from("user_credits")
         .select(
-          "id, product_id, product_name, credits_remaining, is_unlimited, expires_at, allowed_class_types, category, mat_access, towel_access",
+          "id, product_id, product_name, credits_remaining, is_unlimited, expires_at, allowed_class_types, category, mat_access, towel_access, yoco_payment_id",
         )
         .eq("profile_id", userId);
 
@@ -142,13 +142,20 @@ export async function fetchBookingSheetData(
   if (!skipPayment && !complimentaryTicket && !ticket?.is_class_ticket) {
     const { data: prodRows } = await supabase
       .from("products")
-      .select("id, name, price_zar, member_price_zar, credit_count, category, allowed_class_types, sort_order")
+      .select(
+        "id, name, price_zar, member_price_zar, credit_count, category, allowed_class_types, sort_order",
+      )
       .eq("is_active", true)
       .eq("is_addon", false)
       .eq("is_staff_only", false)
       .gt("price_zar", 0)
       .not("category", "in", "(staff,cafe,complimentary,mat_towel)");
-    buyOptions = ((prodRows ?? []) as (BuyOption & { category: string | null; allowed_class_types: string[] | null })[])
+    buyOptions = (
+      (prodRows ?? []) as (BuyOption & {
+        category: string | null;
+        allowed_class_types: string[] | null;
+      })[]
+    )
       .filter((p) => !/staff|class ticket/i.test(p.name))
       .filter((p) =>
         userCreditCoversClassType({

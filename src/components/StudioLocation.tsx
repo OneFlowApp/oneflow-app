@@ -8,39 +8,50 @@ export const STUDIO_BRANCH = "Longkloof";
 export const STUDIO_BRANCH_FULL = "One Flow Longkloof";
 export const STUDIO_AREA = "Gardens";
 
-let cachedAddress: string | null = null;
-let addressPromise: Promise<string> | null = null;
+type StudioPlace = { address: string; photoUrl: string };
+let cachedPlace: StudioPlace | null = null;
+let placePromise: Promise<StudioPlace> | null = null;
 
-/** Admin → Settings → Studio address. Loaded once per app session. */
-export function loadStudioAddress(): Promise<string> {
-  if (cachedAddress !== null) return Promise.resolve(cachedAddress);
-  if (!addressPromise) {
-    addressPromise = (async () => {
+/** Admin → Settings: studio address and studio photo. Loaded once per app session. */
+export function loadStudioPlace(): Promise<StudioPlace> {
+  if (cachedPlace) return Promise.resolve(cachedPlace);
+  if (!placePromise) {
+    placePromise = (async () => {
       const { data } = await supabase
         .from("studio_settings")
-        .select("value")
-        .eq("key", "studio_address")
-        .maybeSingle();
-      cachedAddress = String(data?.value ?? "").trim();
-      return cachedAddress;
+        .select("key, value")
+        .in("key", ["studio_address", "studio_photo_url"]);
+      const get = (k: string) => String(data?.find((r) => r.key === k)?.value ?? "").trim();
+      cachedPlace = { address: get("studio_address"), photoUrl: get("studio_photo_url") };
+      return cachedPlace;
     })().catch(() => {
-      addressPromise = null;
-      return "";
+      placePromise = null;
+      return { address: "", photoUrl: "" };
     });
   }
-  return addressPromise;
+  return placePromise;
 }
 
-export function useStudioAddress(): string {
-  const [address, setAddress] = useState(cachedAddress ?? "");
+/** Forget the cached place after an admin changes it. */
+export function resetStudioPlaceCache() {
+  cachedPlace = null;
+  placePromise = null;
+}
+
+export function useStudioPlace(): StudioPlace {
+  const [place, setPlace] = useState<StudioPlace>(cachedPlace ?? { address: "", photoUrl: "" });
   useEffect(() => {
     let alive = true;
-    void loadStudioAddress().then((a) => alive && setAddress(a));
+    void loadStudioPlace().then((p) => alive && setPlace(p));
     return () => {
       alive = false;
     };
   }, []);
-  return address;
+  return place;
+}
+
+export function useStudioAddress(): string {
+  return useStudioPlace().address;
 }
 
 export function directionsUrl(address: string): string {
