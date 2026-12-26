@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ClassRosterSheet } from "@/components/admin/ClassRosterSheet";
 import { ymdInTimeZone } from "@/lib/timezone";
 import { IncompleteGuideDetails } from "@/components/admin/IncompleteGuideDetails";
 import { effectiveRole } from "@/lib/roleAccess";
@@ -1392,9 +1393,25 @@ function ClassRateGroup({
   setRate: (id: string, v: string) => void;
   toggleConfirmed: (id: string) => void;
 }) {
+  const [rosterFor, setRosterFor] = useState<LineItem | null>(null);
   if (items.length === 0) return null;
   return (
     <section className="rounded-2xl border border-border bg-card p-4">
+      <ClassRosterSheet
+        open={rosterFor !== null}
+        onOpenChange={(o) => !o && setRosterFor(null)}
+        session={
+          rosterFor
+            ? {
+                id: rosterFor.class_id ?? "",
+                name: rosterFor.class_name,
+                starts_at: rosterFor.starts_at,
+                capacity: rosterFor.capacity,
+                booked_count: rosterFor.participants,
+              }
+            : null
+        }
+      />
       <h4 className="mb-3 font-display text-base font-semibold">{title}</h4>
       <ul className="divide-y divide-border">
         {items.map((it) => (
@@ -1407,7 +1424,13 @@ function ClassRateGroup({
           >
             <div className="min-w-0">
               <p className="flex flex-wrap items-center gap-2 font-semibold">
-                <span className="truncate">{it.class_name}</span>
+                <button
+                  type="button"
+                  onClick={() => setRosterFor(it)}
+                  className="truncate text-left underline decoration-dotted underline-offset-2"
+                >
+                  {it.class_name}
+                </button>
                 {it.complimentary ? (
                   <span className="rounded-full bg-[#d4af37]/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#8a6d12]">
                     Complimentary
@@ -1433,7 +1456,14 @@ function ClassRateGroup({
                   minute: "2-digit",
                   timeZone: TZ,
                 })}{" "}
-                · {it.location ?? "—"} · {it.participants}/{it.capacity} participants
+                · {it.location ?? "—"} ·{" "}
+                <button
+                  type="button"
+                  onClick={() => setRosterFor(it)}
+                  className="font-medium text-[#3d4f36] underline decoration-dotted underline-offset-2"
+                >
+                  {it.participants}/{it.capacity} participants
+                </button>
               </p>
             </div>
             {it.empty_outcome === "left" ? (
