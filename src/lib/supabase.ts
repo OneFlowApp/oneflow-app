@@ -17,10 +17,30 @@ function markPasswordRecovery() {
   }
 }
 
+let emailLinkError: string | null = null;
+
 if (typeof window !== "undefined") {
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
   const query = new URLSearchParams(window.location.search);
-  if ((hash.get("type") || query.get("type") || "").toLowerCase() === "recovery") markPasswordRecovery();
+  if ((hash.get("type") || query.get("type") || "").toLowerCase() === "recovery")
+    markPasswordRecovery();
+  // An email link that was already used or expired comes back as #error=…&error_code=otp_expired,
+  // often on the home page rather than the page it was meant for. Note it so the app can say so.
+  if (hash.get("error_code") || query.get("error_code")) {
+    emailLinkError = (
+      hash.get("error_description") ||
+      query.get("error_description") ||
+      ""
+    ).replace(/\+/g, " ");
+    if (!emailLinkError) emailLinkError = "expired";
+  }
+}
+
+/** Set when this page was opened from an email link that had already expired or been used. */
+export function takeEmailLinkError(): string | null {
+  const e = emailLinkError;
+  emailLinkError = null;
+  return e;
 }
 
 /** True if this tab opened a password reset link in the last hour and hasn't finished it. */
