@@ -830,18 +830,28 @@ function ScheduleRow({
             : "Book";
   // "6:00 am" like Mindbody, on one line.
   const shortTime = timeLabel.replace(/^0(\d)/, "$1").toLowerCase();
-  const metaBits: string[] = [session.location?.trim() || ""].filter(Boolean);
+  const isWellzone = /wellzone|sauna/i.test(
+    `${session.class_type ?? ""} ${session.name ?? ""} ${session.location ?? ""}`,
+  );
+  const compWellzone = (session as { comp_wellzone?: boolean | null }).comp_wellzone === true;
+  const guideLine = guideName
+    ? `w/ ${guideName}`
+    : /unguided/i.test(badgeType)
+      ? "Unguided session"
+      : "";
 
-  // Compact list row (like Mindbody): time on the left, class in the middle, location + Book on the right.
+  // Compact list row (like Mindbody). Every row has the same three lines (class, guide, room),
+  // so rows are all the same height. Wellzone sessions get their own soft blue background.
   return (
     <div
       className={cn(
-        "flex items-start gap-3 border-l-[3px] bg-card py-3 pl-2.5 pr-3",
+        "flex min-h-[76px] items-center gap-3 border-l-[3px] py-2.5 pl-2.5 pr-3",
+        isWellzone ? "bg-[#e9f1f7]" : "bg-card",
         isPast && "opacity-55 saturate-50",
       )}
       style={{ borderLeftColor: typeTheme.accent }}
     >
-      <div className="w-[56px] shrink-0">
+      <div className="w-[56px] shrink-0 self-start pt-0.5">
         <p className="whitespace-nowrap text-[13px] font-semibold leading-tight tabular-nums text-foreground">
           {shortTime}
         </p>
@@ -853,8 +863,8 @@ function ScheduleRow({
         ) : null}
       </div>
 
-      <div className="min-w-0 flex-1">
-        <h3 className="text-[14px] font-semibold leading-snug break-words text-foreground">
+      <div className="min-w-0 flex-1 self-start">
+        <h3 className="truncate text-[14px] font-semibold leading-snug text-foreground">
           {classTitle(session)}
         </h3>
         {guideName ? (
@@ -864,43 +874,18 @@ function ScheduleRow({
               e.stopPropagation();
               setGuideOpen(true);
             }}
-            className="block text-left text-[12px] leading-snug text-muted-foreground"
+            className="block max-w-full truncate text-left text-[12px] leading-snug text-muted-foreground"
           >
-            w/ {guideName}
+            {guideLine}
           </button>
-        ) : null}
-        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-          {metaBits.join(" · ")}
-          {/guided/i.test(badgeType) ? (
-            <span className="font-semibold text-[#3d4f36]">
-              {metaBits.length ? " · " : ""}
-              {/unguided/i.test(badgeType) ? "Unguided" : "Guided"}
-            </span>
-          ) : null}
-          {isFreeClass ? (
-            <span className="font-semibold text-[#3d4f36]"> · Complimentary</span>
-          ) : null}
-          {almostFull && !full && !isPast ? (
-            <span className="font-semibold text-orange-700"> · Almost full</span>
-          ) : null}
-        </p>
-        <GuideCardSheet
-          classId={guideOpen ? session.id : null}
-          fallbackName={guideName}
-          open={guideOpen}
-          onOpenChange={setGuideOpen}
-        />
-
-        {(session as { comp_wellzone?: boolean | null }).comp_wellzone ? (
-          <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#8a6d0f]">
-            <Sparkles className="h-3 w-3 shrink-0" aria-hidden />
-            Complimentary Wellzone after class
+        ) : (
+          <p className="truncate text-[12px] leading-snug text-muted-foreground">
+            {guideLine || "\u00a0"}
           </p>
-        ) : null}
-
-        {friendsGoing.length > 0 ? (
-          <div className="mt-1 flex items-center gap-1.5">
-            <div className="flex -space-x-1.5">
+        )}
+        <p className="flex min-w-0 items-center gap-1 text-[11px] leading-snug text-muted-foreground">
+          {friendsGoing.length > 0 ? (
+            <span className="flex shrink-0 -space-x-1.5" title={friendsGoingLabel(friendsGoing)}>
               {friendsGoing.slice(0, 3).map((f) =>
                 f.avatar_url?.trim() ? (
                   <img
@@ -919,41 +904,30 @@ function ScheduleRow({
                   </span>
                 ),
               )}
-            </div>
-            <p className="text-[11px] font-medium" style={{ color: SAGE }}>
-              {friendsGoingLabel(friendsGoing)}
-            </p>
-          </div>
-        ) : null}
-
-        {desc ? (
-          <div className="mt-0.5 min-w-0">
-            <p
-              className={cn(
-                "text-[11px] leading-snug text-muted-foreground/90",
-                !descExpanded && "line-clamp-1",
-              )}
-            >
-              {desc}
-            </p>
-            {(desc.length > 50 || descExpanded) && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDescExpanded((v) => !v);
-                }}
-                className="text-[11px] font-semibold"
-                style={{ color: SAGE }}
-              >
-                {descExpanded ? "Show less" : "Read more"}
-              </button>
-            )}
-          </div>
-        ) : null}
+            </span>
+          ) : null}
+          <span className="truncate">
+            {session.location?.trim() || ""}
+            {isFreeClass ? (
+              <span className="font-semibold text-[#3d4f36]"> · Complimentary</span>
+            ) : null}
+            {almostFull && !full && !isPast ? (
+              <span className="font-semibold text-orange-700"> · Almost full</span>
+            ) : null}
+            {compWellzone ? (
+              <span className="font-semibold text-[#8a6d0f]"> · ✦ +Wellzone</span>
+            ) : null}
+          </span>
+        </p>
+        <GuideCardSheet
+          classId={guideOpen ? session.id : null}
+          fallbackName={guideName}
+          open={guideOpen}
+          onOpenChange={setGuideOpen}
+        />
       </div>
 
-      <div className="flex shrink-0 flex-col items-end gap-2">
+      <div className="flex shrink-0 flex-col items-end gap-2 self-start">
         <LocationPill asLink />
         <button
           type="button"
