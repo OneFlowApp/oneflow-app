@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { studioPlaceLabel } from "@/components/StudioLocation";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Calendar, Coffee, MapPin, QrCode } from "lucide-react";
@@ -173,7 +174,7 @@ function HomePage() {
                             </span>
                             <span className="inline-flex items-center gap-1">
                               <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                              {b.location}
+                              {studioPlaceLabel(b.location)}
                             </span>
                           </p>
                           <div className="mt-3">

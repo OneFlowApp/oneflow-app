@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 export const STUDIO_BRANCH = "Longkloof";
 export const STUDIO_BRANCH_FULL = "One Flow Longkloof";
 export const STUDIO_AREA = "Gardens";
+/** The studio's Google Maps pin, used for every "Get directions" link. */
+export const STUDIO_MAPS_URL = "https://maps.app.goo.gl/xpHo77vzFpU2eLCZ9";
 
 type StudioPlace = { address: string; photoUrl: string };
 let cachedPlace: StudioPlace | null = null;
@@ -54,11 +56,19 @@ export function useStudioAddress(): string {
   return useStudioPlace().address;
 }
 
-export function directionsUrl(address: string): string {
-  const q = address
-    ? `${STUDIO_BRANCH_FULL}, ${address}`
-    : `${STUDIO_BRANCH_FULL}, Gardens, Cape Town`;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+export function directionsUrl(_address?: string): string {
+  return STUDIO_MAPS_URL;
+}
+
+/** Where the class is, as one line: "One Flow Longkloof · Mat Room". */
+export function studioPlaceLabel(room?: string | null): string {
+  const r = room?.trim();
+  return r && r !== "One Flow Studio" ? `${STUDIO_BRANCH_FULL} · ${r}` : STUDIO_BRANCH_FULL;
+}
+
+/** Already-loaded studio place (for click handlers that can't wait). */
+export function cachedStudioPlace(): StudioPlace | null {
+  return cachedPlace;
 }
 
 /** A small Google map of the studio (no key needed). */

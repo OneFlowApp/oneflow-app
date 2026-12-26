@@ -109,7 +109,8 @@ const STUDIO_BRANCH_FULL = "One Flow Longkloof";
 
 function locationBanner(address: string, room: string): string {
   const q = address ? `${STUDIO_BRANCH_FULL}, ${address}` : `${STUDIO_BRANCH_FULL}, Gardens, Cape Town`;
-  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+  void q;
+  const maps = "https://maps.app.goo.gl/xpHo77vzFpU2eLCZ9";
   const roomText = room && room !== "One Flow Studio" ? ` · ${room}` : "";
   return `<div style="border:2px solid #252b23;background:#f4f2ee;border-radius:10px;padding:14px 16px;margin:0 0 18px;">
   <span style="display:inline-block;background:#252b23;color:#ffffff;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;letter-spacing:0.3px;">📍 @Longkloof</span>
@@ -302,8 +303,10 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
     : "";
   const cal = calendarTimes(data);
   const calTitle = `One Flow: ${className}`;
-  const calWhere = [STUDIO_BRANCH_FULL, location, studioAddress].filter(Boolean).join(", ");
-  const calDetails = "Booked with One Flow. View or cancel: https://oneflow1.netlify.app/bookings";
+  const calRoom = location && location !== "One Flow Studio" ? ` (${location})` : "";
+  const calWhere = `${STUDIO_BRANCH_FULL}${calRoom}, ${studioAddress || "Gardens, Cape Town"}`;
+  const calDetails =
+    "Directions: https://maps.app.goo.gl/xpHo77vzFpU2eLCZ9\nBooked with One Flow. View or cancel: https://oneflow1.netlify.app/bookings";
   const calendarBlock = cal
     ? `<p style="font-size:14px;line-height:1.6;color:#444;margin:16px 0 0;"><a href="${esc(
         googleCalendarUrl(calTitle, cal.start, cal.end, calWhere, calDetails),
