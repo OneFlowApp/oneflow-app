@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { studioPlaceLabel } from "@/components/StudioLocation";
 import { addClassToCalendar } from "@/lib/addToCalendar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarPlus, Clock, MapPin, Share2, X } from "lucide-react";
@@ -249,7 +250,7 @@ function BookingsPage() {
                       </span>
                       <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                         <MapPin className="h-3 w-3 shrink-0" aria-hidden />{" "}
-                        <span className="min-w-0 break-words">{w.location}</span>
+                        <span className="min-w-0 break-words">{studioPlaceLabel(w.location)}</span>
                       </span>
                     </div>
                     <p className="mt-3 text-xs text-muted-foreground">
@@ -294,7 +295,7 @@ function BookingsPage() {
                     </span>
                     <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                       <MapPin className="h-3 w-3 shrink-0" aria-hidden />{" "}
-                      <span className="min-w-0 break-words">{b.location}</span>
+                      <span className="min-w-0 break-words">{studioPlaceLabel(b.location)}</span>
                     </span>
                     {b.guideFirst && <span>with {b.guideFirst}</span>}
                   </div>
