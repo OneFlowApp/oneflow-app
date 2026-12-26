@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 /** Every class in this app is at Longkloof (Green Point books elsewhere for now). */
 export const STUDIO_BRANCH = "Longkloof";
 export const STUDIO_BRANCH_FULL = "One Flow Longkloof";
+export const STUDIO_AREA = "Gardens";
 
 let cachedAddress: string | null = null;
 let addressPromise: Promise<string> | null = null;
@@ -43,8 +44,18 @@ export function useStudioAddress(): string {
 }
 
 export function directionsUrl(address: string): string {
-  const q = address ? `${STUDIO_BRANCH_FULL}, ${address}` : `${STUDIO_BRANCH_FULL}, Cape Town`;
+  const q = address
+    ? `${STUDIO_BRANCH_FULL}, ${address}`
+    : `${STUDIO_BRANCH_FULL}, Gardens, Cape Town`;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+}
+
+/** A small Google map of the studio (no key needed). */
+export function mapEmbedUrl(address: string): string {
+  const q = address
+    ? `${STUDIO_BRANCH_FULL}, ${address}`
+    : `${STUDIO_BRANCH_FULL}, Gardens, Cape Town`;
+  return `https://www.google.com/maps?q=${encodeURIComponent(q)}&z=15&output=embed`;
 }
 
 /** The clear "@Longkloof" pill on class cards and the booking sheet. */
@@ -68,7 +79,7 @@ export function LocationBlock({ room }: { room?: string | null }) {
     <div className="mt-5 rounded-xl border-2 border-[#252b23] bg-[#f4f2ee] px-3.5 py-3 text-left">
       <LocationPill />
       <p className="mt-1.5 text-sm font-semibold text-foreground">
-        {STUDIO_BRANCH_FULL}
+        {STUDIO_BRANCH_FULL}, {STUDIO_AREA}
         {room?.trim() ? ` · ${room.trim()}` : ""}
       </p>
       {address ? <p className="text-xs text-muted-foreground">{address}</p> : null}

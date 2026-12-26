@@ -108,12 +108,12 @@ function detailRow(label: string, value: unknown): string {
 const STUDIO_BRANCH_FULL = "One Flow Longkloof";
 
 function locationBanner(address: string, room: string): string {
-  const q = address ? `${STUDIO_BRANCH_FULL}, ${address}` : `${STUDIO_BRANCH_FULL}, Cape Town`;
+  const q = address ? `${STUDIO_BRANCH_FULL}, ${address}` : `${STUDIO_BRANCH_FULL}, Gardens, Cape Town`;
   const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   const roomText = room && room !== "One Flow Studio" ? ` · ${room}` : "";
   return `<div style="border:2px solid #252b23;background:#f4f2ee;border-radius:10px;padding:14px 16px;margin:0 0 18px;">
   <span style="display:inline-block;background:#252b23;color:#ffffff;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;letter-spacing:0.3px;">📍 @Longkloof</span>
-  <p style="font-size:16px;font-weight:700;color:#252b23;margin:8px 0 2px;">${esc(STUDIO_BRANCH_FULL)}${esc(roomText)}</p>
+  <p style="font-size:16px;font-weight:700;color:#252b23;margin:8px 0 2px;">${esc(STUDIO_BRANCH_FULL)}, Gardens${esc(roomText)}</p>
   ${address ? `<p style="font-size:14px;color:#555;margin:0 0 4px;">${esc(address)}</p>` : ""}
   <p style="font-size:13px;font-weight:600;color:#8a5a20;margin:4px 0 8px;">Not Green Point / De Waterkant.</p>
   <a href="${esc(maps)}" style="font-size:14px;font-weight:700;color:#3d4f36;">Get directions</a>

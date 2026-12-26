@@ -10,8 +10,12 @@ import {
   STUDIO_BRANCH_FULL,
   hasAcknowledgedLocation,
   rememberLocationAcknowledged,
+  STUDIO_AREA,
+  directionsUrl,
+  mapEmbedUrl,
   useStudioAddress,
 } from "@/components/StudioLocation";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -132,20 +136,23 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
   const { catalog } = useClassCatalog();
   const [guideOpen, setGuideOpen] = useState(false);
   const studioAddress = useStudioAddress();
-  // First booking in the app: one tap to confirm they know the class is at Longkloof.
+  // Until a member has been checked in at Longkloof once, every booking asks them to tick that
+  // they know where the class is (with a map), so nobody turns up at Green Point by mistake.
   const [locationAsk, setLocationAsk] = useState<null | (() => void)>(null);
+  const [locationTicked, setLocationTicked] = useState(false);
   const withLocationCheck = async (run: () => Promise<void>) => {
     if (!userId || hasAcknowledgedLocation()) return run();
     const { count, error } = await supabase
       .from("bookings")
       .select("id", { count: "exact", head: true })
-      .eq("profile_id", userId);
-    if (error || (count ?? 0) > 0) {
-      if (!error) rememberLocationAcknowledged();
+      .eq("profile_id", userId)
+      .eq("status", "attended");
+    if (!error && (count ?? 0) > 0) {
+      rememberLocationAcknowledged();
       return run();
     }
+    setLocationTicked(false);
     setLocationAsk(() => () => {
-      rememberLocationAcknowledged();
       setLocationAsk(null);
       void run();
     });
@@ -1501,20 +1508,48 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
         open={locationAsk !== null}
         onOpenChange={(next) => !next && setLocationAsk(null)}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
           <AlertDialogHeader>
-            <AlertDialogTitle>This class is at {STUDIO_BRANCH}</AlertDialogTitle>
+            <AlertDialogTitle>Heads up: this class is at {STUDIO_BRANCH}</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-1 text-left text-sm text-muted-foreground">
-                <p className="font-semibold text-foreground">{STUDIO_BRANCH_FULL}</p>
+                <p className="font-semibold text-foreground">
+                  {STUDIO_BRANCH_FULL} is in {STUDIO_AREA}, Cape Town.
+                </p>
                 {studioAddress ? <p>{studioAddress}</p> : null}
-                <p className="pt-1">Not our Green Point / De Waterkant studio.</p>
+                <p className="pt-1 font-medium text-[#8a5a20]">
+                  It is not our Green Point / De Waterkant studio.
+                </p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <iframe
+            title={`Map of ${STUDIO_BRANCH_FULL}`}
+            src={mapEmbedUrl(studioAddress)}
+            loading="lazy"
+            className="h-44 w-full rounded-xl border border-border"
+          />
+          <a
+            href={directionsUrl(studioAddress)}
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs font-semibold text-[#3d4f36] underline underline-offset-2"
+          >
+            Open in Google Maps
+          </a>
+          <label className="flex items-start gap-2.5 rounded-xl border-2 border-[#252b23] bg-[#f4f2ee] px-3 py-3 text-sm font-semibold text-foreground">
+            <Checkbox
+              checked={locationTicked}
+              onCheckedChange={(v) => setLocationTicked(v === true)}
+              className="mt-0.5"
+            />
+            Yes, I&apos;m aware that this class is at {STUDIO_BRANCH}, {STUDIO_AREA}.
+          </label>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => locationAsk?.()}>Got it, book</AlertDialogAction>
+            <AlertDialogAction disabled={!locationTicked} onClick={() => locationAsk?.()}>
+              Book
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
