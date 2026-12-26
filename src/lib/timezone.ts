@@ -24,12 +24,15 @@ export function detectUserTimezone(): string {
 
 export function ymdInTimeZone(instant: string | Date, timeZone: string): string {
   const d = typeof instant === "string" ? new Date(instant) : instant;
-  return new Intl.DateTimeFormat("en-CA", {
+  // Built from parts: some phones format "en-CA" as 26/12/2026 instead of 2026-12-26.
+  const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(d);
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
 /** Civil calendar ±days for YYYY-MM-DD strings (Gregorian). */
@@ -50,9 +53,7 @@ function partsInTimeZone(instant: Date, timeZone: string) {
     second: "2-digit",
     hour12: false,
   });
-  const parts = Object.fromEntries(
-    formatter.formatToParts(instant).map((p) => [p.type, p.value]),
-  );
+  const parts = Object.fromEntries(formatter.formatToParts(instant).map((p) => [p.type, p.value]));
   return {
     year: Number(parts.year),
     month: Number(parts.month),

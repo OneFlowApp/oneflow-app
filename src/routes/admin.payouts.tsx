@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ymdInTimeZone } from "@/lib/timezone";
 import { IncompleteGuideDetails } from "@/components/admin/IncompleteGuideDetails";
 import { effectiveRole } from "@/lib/roleAccess";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -237,7 +238,7 @@ function PayoutsPage() {
    */
   const [period, setPeriod] = useState<"current" | "previous">("current");
   const periodRange = useMemo(() => {
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Johannesburg" });
+    const today = ymdInTimeZone(new Date(), "Africa/Johannesburg");
     let y = Number(today.slice(0, 4));
     let m = Number(today.slice(5, 7));
     const day = Number(today.slice(8, 10));
@@ -585,27 +586,32 @@ function PayoutsPage() {
       const periodStart = new Date(`${periodRange.start}T12:00:00Z`);
       const periodEnd = new Date(`${periodRange.end}T12:00:00Z`);
       const invoiceRow = {
-          id: newId,
-          invoice_number: invoiceNumberFor(newId, periodEnd.toISOString().slice(0, 10)),
-          guide_id: me,
-          line_items: lineItems,
-          total_amount: total,
-          period_start: periodStart.toISOString().slice(0, 10),
-          period_end: periodEnd.toISOString().slice(0, 10),
-          status: "pending",
-          rates_confirmed: ratesConfirmed,
-          rates_comment: ratesComment.trim() || null,
-          rates_snapshot: myRates,
-          guide_details: myDetails,
-          bill_to: billTo,
+        id: newId,
+        invoice_number: invoiceNumberFor(newId, periodEnd.toISOString().slice(0, 10)),
+        guide_id: me,
+        line_items: lineItems,
+        total_amount: total,
+        period_start: periodStart.toISOString().slice(0, 10),
+        period_end: periodEnd.toISOString().slice(0, 10),
+        status: "pending",
+        rates_confirmed: ratesConfirmed,
+        rates_comment: ratesComment.trim() || null,
+        rates_snapshot: myRates,
+        guide_details: myDetails,
+        bill_to: billTo,
       };
       // On a weak phone signal the request can drop. The id is made here, so check whether it
       // saved before trying once more: never two copies of the same invoice.
-      const insertOnce = () => supabase.from("guide_invoices").insert(invoiceRow).select("id").maybeSingle();
+      const insertOnce = () =>
+        supabase.from("guide_invoices").insert(invoiceRow).select("id").maybeSingle();
       let { data: inserted, error } = await insertOnce();
       if (error && /failed to fetch|network|load failed/i.test(String(error.message ?? ""))) {
         await new Promise((r) => setTimeout(r, 2000));
-        const { data: saved } = await supabase.from("guide_invoices").select("id").eq("id", newId).maybeSingle();
+        const { data: saved } = await supabase
+          .from("guide_invoices")
+          .select("id")
+          .eq("id", newId)
+          .maybeSingle();
         if (saved) {
           inserted = saved;
           error = null;
@@ -615,7 +621,9 @@ function PayoutsPage() {
       }
       if (error) {
         if (/failed to fetch|network|load failed/i.test(String(error.message ?? ""))) {
-          throw new Error("Your connection dropped and the invoice wasn't sent. Check your signal or Wi-Fi and tap Submit again.");
+          throw new Error(
+            "Your connection dropped and the invoice wasn't sent. Check your signal or Wi-Fi and tap Submit again.",
+          );
         }
         throw error;
       }
@@ -1508,15 +1516,15 @@ function InvoiceDetail({
                     {shownDetails.id_or_reg_number ? (
                       <p>ID / Reg: {shownDetails.id_or_reg_number}</p>
                     ) : null}
-                    {shownDetails.vat_number ? (
-                      <p>VAT: {shownDetails.vat_number}</p>
-                    ) : null}
+                    {shownDetails.vat_number ? <p>VAT: {shownDetails.vat_number}</p> : null}
                     {shownDetails.phone ? <p>{shownDetails.phone}</p> : null}
                     {shownDetails.email ? <p>{shownDetails.email}</p> : null}
                   </>
                 ) : (
                   <p className="text-muted-foreground">
-                    {"This guide hasn't added their invoicing details yet. Ask them to fill them in under Payouts."}
+                    {
+                      "This guide hasn't added their invoicing details yet. Ask them to fill them in under Payouts."
+                    }
                   </p>
                 )}
               </div>
@@ -1540,8 +1548,8 @@ function InvoiceDetail({
               </div>
               {usingFallback ? (
                 <p className="text-[11px] text-muted-foreground sm:col-span-2">
-                  Not saved with this invoice (submitted before invoicing details existed). Showing the
-                  guide&apos;s current details.
+                  Not saved with this invoice (submitted before invoicing details existed). Showing
+                  the guide&apos;s current details.
                 </p>
               ) : null}
               {shownDetails ? (
