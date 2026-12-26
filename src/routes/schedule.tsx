@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { TypeBadge } from "@/components/TypeBadge";
 import { GuideCardSheet } from "@/components/GuideCardSheet";
 import { WeekDayStrip, weekdayStripLetter } from "@/components/WeekDayStrip";
+import { LocationPill } from "@/components/StudioLocation";
 import { CurrentTimeLine, currentTimeLineInsertIndex } from "@/components/CurrentTimeLine";
 import { classTypeTheme } from "@/lib/classTypeTheme";
 import { classTitle, classTypeSlugFor } from "@/lib/classTitle";
@@ -559,7 +560,9 @@ export default function SchedulePage() {
         <p className="text-xs text-muted-foreground">Book a class</p>
       </header>
 
-      <div ref={swipeContainerRef} className="min-w-0 overflow-x-hidden touch-pan-y">
+      {/* overflow-x-clip, not hidden: "hidden" turns this into its own scroll box, and then the
+          date panel below stopped staying at the top while scrolling the day. */}
+      <div ref={swipeContainerRef} className="min-w-0 overflow-x-clip touch-pan-y">
         <div
           ref={stickyHeaderRef}
           className="sticky top-0 z-20 border-b border-border bg-background"
@@ -818,7 +821,8 @@ function ScheduleRow({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+            <LocationPill />
             {isFreeClass && (
               <span className="inline-flex rounded-full bg-[#a3b693]/25 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d4f36]">
                 FREE

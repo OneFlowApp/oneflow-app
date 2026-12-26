@@ -2,8 +2,26 @@ import { useEffect, useState } from "react";
 import { trackSchedule } from "@/lib/metaPixel";
 import { addClassToCalendar } from "@/lib/addToCalendar";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Clock, MapPin, Users, Sparkles, UserPlus, Loader2, X } from "lucide-react";
+import { Clock, Users, Sparkles, UserPlus, Loader2, X } from "lucide-react";
 import { GuideCardSheet } from "@/components/GuideCardSheet";
+import {
+  LocationBlock,
+  STUDIO_BRANCH,
+  STUDIO_BRANCH_FULL,
+  hasAcknowledgedLocation,
+  rememberLocationAcknowledged,
+  useStudioAddress,
+} from "@/components/StudioLocation";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import {
   Sheet,
@@ -113,6 +131,25 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
   // Subscribe so a class-type rename repaints the sheet title.
   const { catalog } = useClassCatalog();
   const [guideOpen, setGuideOpen] = useState(false);
+  const studioAddress = useStudioAddress();
+  // First booking in the app: one tap to confirm they know the class is at Longkloof.
+  const [locationAsk, setLocationAsk] = useState<null | (() => void)>(null);
+  const withLocationCheck = async (run: () => Promise<void>) => {
+    if (!userId || hasAcknowledgedLocation()) return run();
+    const { count, error } = await supabase
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("profile_id", userId);
+    if (error || (count ?? 0) > 0) {
+      if (!error) rememberLocationAcknowledged();
+      return run();
+    }
+    setLocationAsk(() => () => {
+      rememberLocationAcknowledged();
+      setLocationAsk(null);
+      void run();
+    });
+  };
   const [credits, setCredits] = useState<Credit[]>([]);
   const [selectedCredit, setSelectedCredit] = useState<string | null>(null);
   const [flowPoints, setFlowPoints] = useState(0);
@@ -901,15 +938,14 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
               <li className="flex items-center gap-2.5">
                 <Clock className="h-4 w-4" /> {durationMin} minutes
               </li>
-              <li className="flex items-center gap-2.5">
-                <MapPin className="h-4 w-4" /> {session.location}
-              </li>
               {capacityInfo.message ? (
                 <li className="flex items-center gap-2.5">
                   <Users className="h-4 w-4" /> {capacityInfo.message}
                 </li>
               ) : null}
             </ul>
+
+            <LocationBlock room={session.location} />
 
             {/reformer/i.test(`${session.class_type ?? ""} ${classTitle(session)}`) ? (
               <div className="mt-4 rounded-xl border border-[#e8923a]/50 bg-[#fff8f0] px-3 py-2.5 text-xs text-[#8a5a20]">
@@ -966,7 +1002,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
                             key={o.id}
                             type="button"
                             disabled={buyingPackId !== null}
-                            onClick={() => void buyPackAndBook(o.id)}
+                            onClick={() => void withLocationCheck(() => buyPackAndBook(o.id))}
                             className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-sm transition-colors hover:border-[#a3b693] disabled:opacity-60"
                           >
                             <span className="min-w-0">
@@ -1190,7 +1226,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
               <>
                 <button
                   type="button"
-                  onClick={() => void joinClassWaitlist()}
+                  onClick={() => void withLocationCheck(joinClassWaitlist)}
                   disabled={
                     waitlistBusy ||
                     (needsTicketPurchase ? false : !isFreeClass && !selectedCredit && !usePoints)
@@ -1211,7 +1247,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
               <>
                 <button
                   type="button"
-                  onClick={() => void confirm()}
+                  onClick={() => void withLocationCheck(confirm)}
                   disabled={loading || classIsPast}
                   className={cn(
                     "mt-6 w-full rounded-xl py-3.5 text-sm font-semibold transition-opacity active:opacity-90 disabled:opacity-50",
@@ -1460,6 +1496,28 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
           </div>
         </SheetContent>
       </Sheet>
+
+      <AlertDialog
+        open={locationAsk !== null}
+        onOpenChange={(next) => !next && setLocationAsk(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>This class is at {STUDIO_BRANCH}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-1 text-left text-sm text-muted-foreground">
+                <p className="font-semibold text-foreground">{STUDIO_BRANCH_FULL}</p>
+                {studioAddress ? <p>{studioAddress}</p> : null}
+                <p className="pt-1">Not our Green Point / De Waterkant studio.</p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => locationAsk?.()}>Got it, book</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
