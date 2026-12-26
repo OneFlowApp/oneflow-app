@@ -83,7 +83,6 @@ export function LocationBlock({ room }: { room?: string | null }) {
         {room?.trim() ? ` · ${room.trim()}` : ""}
       </p>
       {address ? <p className="text-xs text-muted-foreground">{address}</p> : null}
-      <p className="mt-1 text-xs font-medium text-[#8a5a20]">Not Green Point / De Waterkant.</p>
       <a
         href={directionsUrl(address)}
         target="_blank"

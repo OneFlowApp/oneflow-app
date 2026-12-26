@@ -115,7 +115,7 @@ function locationBanner(address: string, room: string): string {
   <span style="display:inline-block;background:#252b23;color:#ffffff;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;letter-spacing:0.3px;">📍 @Longkloof</span>
   <p style="font-size:16px;font-weight:700;color:#252b23;margin:8px 0 2px;">${esc(STUDIO_BRANCH_FULL)}, Gardens${esc(roomText)}</p>
   ${address ? `<p style="font-size:14px;color:#555;margin:0 0 4px;">${esc(address)}</p>` : ""}
-  <p style="font-size:13px;font-weight:600;color:#8a5a20;margin:4px 0 8px;">Not Green Point / De Waterkant.</p>
+  <p style="margin:6px 0 0;"></p>
   <a href="${esc(maps)}" style="font-size:14px;font-weight:700;color:#3d4f36;">Get directions</a>
 </div>`;
 }

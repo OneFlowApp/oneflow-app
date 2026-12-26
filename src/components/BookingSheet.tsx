@@ -137,7 +137,7 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
   const [guideOpen, setGuideOpen] = useState(false);
   const studioAddress = useStudioAddress();
   // Until a member has been checked in at Longkloof once, every booking asks them to tick that
-  // they know where the class is (with a map), so nobody turns up at Green Point by mistake.
+  // they know where the class is (with a map), so nobody goes to the wrong studio.
   const [locationAsk, setLocationAsk] = useState<null | (() => void)>(null);
   const [locationTicked, setLocationTicked] = useState(false);
   const withLocationCheck = async (run: () => Promise<void>) => {
@@ -1517,9 +1517,6 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
                   {STUDIO_BRANCH_FULL} is in {STUDIO_AREA}, Cape Town.
                 </p>
                 {studioAddress ? <p>{studioAddress}</p> : null}
-                <p className="pt-1 font-medium text-[#8a5a20]">
-                  It is not our Green Point / De Waterkant studio.
-                </p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
