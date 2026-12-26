@@ -1,7 +1,7 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { trackCompleteRegistration } from "@/lib/metaPixel";
 import { useEffect, useState } from "react";
-import { getUser, supabase } from "@/lib/supabase";
+import { clearPasswordRecovery, getUser, supabase } from "@/lib/supabase";
 import { landingPathFor } from "@/lib/roleAccess";
 import { ensureProfileNamesFromOAuth } from "@/lib/oauthProfileNames";
 import { applyStoredReferrerToProfile, captureReferrerFromSearch } from "@/lib/referral";
@@ -159,6 +159,7 @@ function AuthPage() {
       password,
     });
     setLoading(false);
+    if (!error) clearPasswordRecovery();
     if (error) {
       if (error.message === "Invalid login credentials") {
         toast.error("Incorrect email or password.");

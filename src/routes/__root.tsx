@@ -1,9 +1,18 @@
 import { useEffect, useRef } from "react";
-import { Outlet, Link, createRootRoute, HeadContent, useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  Outlet,
+  Link,
+  createRootRoute,
+  HeadContent,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 import { BottomNav } from "@/components/BottomNav";
 import { PageTransition } from "@/components/PageTransition";
 import { Toaster } from "@/components/ui/sonner";
+import { toast } from "sonner";
+import { isPasswordRecoveryPending, takeEmailLinkError } from "@/lib/supabase";
 import { AuthProvider, useAuth } from "@/contexts/auth";
 import { ClassCatalogProvider } from "@/contexts/classCatalog";
 import { canEnterAdmin, landingPathFor } from "@/lib/roleAccess";
@@ -13,9 +22,7 @@ import { installErrorHelp } from "@/lib/errorHelp";
 function CustomerBottomNav() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const hide =
-    pathname.startsWith("/admin") ||
-    pathname.startsWith("/auth") ||
-    pathname === "/onboarding";
+    pathname.startsWith("/admin") || pathname.startsWith("/auth") || pathname === "/onboarding";
   if (hide) return null;
   return <BottomNav />;
 }
@@ -116,6 +123,21 @@ function ProtectedOutlet() {
     let target: string | null = null;
 
     const publicPath = isAuthPublicPath(pathname);
+
+    // A reset link that landed somewhere else (e.g. the home page or sign-in): send it to the
+    // reset page, which shows the password form or says the link has expired.
+    if (isPasswordRecoveryPending() && !isPasswordResetPath(pathname)) {
+      initialRouteResolved.current = true;
+      navigate({ to: "/auth/reset-password", replace: true });
+      return;
+    }
+
+    const linkError = takeEmailLinkError();
+    if (linkError) {
+      toast.error(
+        "That email link has expired or was already used. Request a new one and open the newest email.",
+      );
+    }
 
     if (!user) {
       if (!publicPath) target = "/auth";
