@@ -50,8 +50,12 @@ function e164(phone: string | null): string | undefined {
 }
 
 /** Past time, no milliseconds (Klaviyo rejects anything else for historical consent). */
-function consentedAt(optInAt: string | null): string {
-  const t = optInAt ? new Date(optInAt).getTime() : NaN;
+function consentedAt(optInAt: string | null, memberSince?: unknown): string {
+  // The earliest date we know they agreed: when they joined (marketing is part of sign-up).
+  const times = [optInAt, memberSince]
+    .map((v) => (v ? new Date(String(v)).getTime() : NaN))
+    .filter((n) => Number.isFinite(n));
+  const t = times.length ? Math.min(...times) : NaN;
   const safe = Number.isFinite(t) ? Math.min(t, Date.now() - 3_600_000) : Date.now() - 3_600_000;
   return new Date(safe).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
@@ -117,7 +121,7 @@ async function sendProfile(key: string, listId: string, p: Payload) {
                   email: {
                     marketing:
                       consent === "SUBSCRIBED"
-                        ? { consent, consented_at: consentedAt(p.marketing_opt_in_at) }
+                        ? { consent, consented_at: consentedAt(p.marketing_opt_in_at, p.member_since) }
                         : { consent },
                   },
                 },
@@ -131,7 +135,18 @@ async function sendProfile(key: string, listId: string, p: Payload) {
   });
 
   if (p.marketing_opt_in) {
-    await klaviyo(key, "/profile-subscription-bulk-create-jobs", job("profile-subscription-bulk-create-job", "SUBSCRIBED"));
+    try {
+      await klaviyo(
+        key,
+        "/profile-subscription-bulk-create-jobs",
+        job("profile-subscription-bulk-create-job", "SUBSCRIBED"),
+      );
+    } catch (e) {
+      // Already subscribed in Klaviyo from before (e.g. an earlier sign-up form): nothing to do.
+      if (!/backdated consent date .* is after current subscription date/i.test(String((e as Error)?.message ?? e))) {
+        throw e;
+      }
+    }
   } else {
     await klaviyo(key, "/profile-subscription-bulk-delete-jobs", job("profile-subscription-bulk-delete-job", "UNSUBSCRIBED"));
   }
