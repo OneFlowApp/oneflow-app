@@ -119,7 +119,9 @@ function ClientCommsPage() {
     const [msgsRes, membersRes, memberMsgsRes] = await Promise.all([
       supabase
         .from("studio_messages")
-        .select("id, from_profile_id, to_profile_id, subject, body, is_read, message_type, created_at")
+        .select(
+          "id, from_profile_id, to_profile_id, subject, body, is_read, message_type, created_at",
+        )
         .order("created_at", { ascending: false })
         .limit(2000),
       supabase
@@ -176,8 +178,7 @@ function ClientCommsPage() {
         is_read: Boolean(raw.is_read),
         message_type: ((raw.message_type as string) ?? "direct") as MessageRow["message_type"],
         created_at: String(raw.created_at ?? new Date().toISOString()),
-        fromName:
-          (raw.from_profile_id ? profileMap.get(String(raw.from_profile_id)) : null) ?? "—",
+        fromName: (raw.from_profile_id ? profileMap.get(String(raw.from_profile_id)) : null) ?? "—",
         toName:
           (raw.to_profile_id ? profileMap.get(String(raw.to_profile_id)) : null) ??
           (raw.message_type === "announcement" ? "All members" : "—"),
@@ -226,18 +227,14 @@ function ClientCommsPage() {
     const q = inboxQuery.trim().toLowerCase();
     return messages
       .filter((m) => m.to_profile_id === me || m.message_type === "announcement")
-      .filter((m) =>
-        !q || `${m.fromName} ${m.subject ?? ""} ${m.body}`.toLowerCase().includes(q),
-      );
+      .filter((m) => !q || `${m.fromName} ${m.subject ?? ""} ${m.body}`.toLowerCase().includes(q));
   }, [messages, me, inboxQuery]);
 
   const sent = useMemo(() => {
     const q = sentQuery.trim().toLowerCase();
     return messages
       .filter((m) => m.from_profile_id === me)
-      .filter((m) =>
-        !q || `${m.toName} ${m.subject ?? ""} ${m.body}`.toLowerCase().includes(q),
-      );
+      .filter((m) => !q || `${m.toName} ${m.subject ?? ""} ${m.body}`.toLowerCase().includes(q));
   }, [messages, me, sentQuery]);
 
   const announcements = useMemo(
@@ -270,20 +267,66 @@ function ClientCommsPage() {
     });
   }, [memberMessages, memberMsgQuery]);
 
+  // One conversation per member (newest first), like a chat app.
+  const memberThreads = useMemo(() => {
+    const byMember = new Map<string, { latest: MemberMessageRow; unread: number; count: number }>();
+    for (const m of filteredMemberMessages) {
+      const t = byMember.get(m.profile_id);
+      if (!t)
+        byMember.set(m.profile_id, { latest: m, unread: m.status === "unread" ? 1 : 0, count: 1 });
+      else {
+        t.count++;
+        if (m.status === "unread") t.unread++;
+      }
+    }
+    return [...byMember.values()];
+  }, [filteredMemberMessages]);
+
+  // The selected member's messages and our replies, oldest first.
+  const threadItems = useMemo(() => {
+    if (!selectedMemberMsg) return [];
+    const pid = selectedMemberMsg.profile_id;
+    const theirs = memberMessages
+      .filter((m) => m.profile_id === pid)
+      .map((m) => ({
+        id: m.id,
+        fromMember: true,
+        subject: m.subject,
+        body: m.body,
+        at: m.created_at,
+      }));
+    const ours = messages
+      .filter((m) => m.to_profile_id === pid && m.message_type === "direct")
+      .map((m) => ({
+        id: m.id,
+        fromMember: false,
+        subject: m.subject,
+        body: m.body,
+        at: m.created_at,
+      }));
+    return [...theirs, ...ours].sort((a, b) => a.at.localeCompare(b.at));
+  }, [selectedMemberMsg, memberMessages, messages]);
+
   const openMemberMessage = async (row: MemberMessageRow) => {
     setSelectedMemberMsg(row);
-    setReplySubject(row.subject?.trim() ? `Re: ${row.subject.trim()}` : "Re: your message to One Flow");
+    setReplySubject(
+      row.subject?.trim()
+        ? `Re: ${row.subject.trim().replace(/^Re:\s*/i, "")}`
+        : "Re: your message to One Flow",
+    );
     setReplyBody("");
-    if (row.status === "unread") {
+    const unreadIds = memberMessages
+      .filter((m) => m.profile_id === row.profile_id && m.status === "unread")
+      .map((m) => m.id);
+    if (unreadIds.length > 0) {
       const { error } = await supabase
         .from("member_messages")
         .update({ status: "read" })
-        .eq("id", row.id);
+        .in("id", unreadIds);
       if (!error) {
         setMemberMessages((prev) =>
-          prev.map((m) => (m.id === row.id ? { ...m, status: "read" as const } : m)),
+          prev.map((m) => (unreadIds.includes(m.id) ? { ...m, status: "read" as const } : m)),
         );
-        setSelectedMemberMsg({ ...row, status: "read" });
       }
     }
   };
@@ -327,14 +370,26 @@ function ClientCommsPage() {
     }
     toast.success(`Reply sent to ${selectedMemberMsg.memberName} in the app`);
     setReplyBody("");
-    setSelectedMemberMsg(null);
+    // Keep the conversation open and show the reply in it straight away.
+    setMessages((prev) => [
+      {
+        id: String(inserted.id),
+        from_profile_id: user?.id ?? null,
+        to_profile_id: selectedMemberMsg.profile_id,
+        subject,
+        body,
+        is_read: false,
+        message_type: "direct",
+        created_at: new Date().toISOString(),
+        fromName: "One Flow",
+        toName: selectedMemberMsg.memberName,
+      },
+      ...prev,
+    ]);
   };
 
   const markRead = async (id: string) => {
-    const { error } = await supabase
-      .from("studio_messages")
-      .update({ is_read: true })
-      .eq("id", id);
+    const { error } = await supabase.from("studio_messages").update({ is_read: true }).eq("id", id);
     if (error) {
       console.error(error);
       return;
@@ -543,12 +598,7 @@ function ClientCommsPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm">
-                          <span
-                            className={cn(
-                              "font-semibold",
-                              !m.is_read && "text-[#3d4f36]",
-                            )}
-                          >
+                          <span className={cn("font-semibold", !m.is_read && "text-[#3d4f36]")}>
                             {m.fromName}
                           </span>
                           {m.subject && (
@@ -608,21 +658,26 @@ function ClientCommsPage() {
                 </div>
               ) : (
                 <ul className="divide-y divide-border">
-                  {filteredMemberMessages.map((m) => (
+                  {memberThreads.map(({ latest: m, unread, count }) => (
                     <li
-                      key={m.id}
+                      key={m.profile_id}
                       className={cn(
                         "cursor-pointer px-5 py-3 hover:bg-muted/30",
-                        m.status === "unread" && "bg-[#e8efe3]/40",
-                        selectedMemberMsg?.id === m.id && "ring-1 ring-inset ring-[#a3b693]/50",
+                        unread > 0 && "bg-[#e8efe3]/40",
+                        selectedMemberMsg?.profile_id === m.profile_id &&
+                          "ring-1 ring-inset ring-[#a3b693]/50",
                       )}
                       onClick={() => void openMemberMessage(m)}
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold">{m.memberName}</p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {m.subject?.trim() || "(No subject)"}
+                          <p className="truncate text-sm font-semibold">
+                            {m.memberName}
+                            {count > 1 ? (
+                              <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                                ({count})
+                              </span>
+                            ) : null}
                           </p>
                           <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">
                             {m.body}
@@ -632,9 +687,9 @@ function ClientCommsPage() {
                           <span className="text-xs text-muted-foreground">
                             {formatDate(m.created_at)}
                           </span>
-                          {m.status === "unread" ? (
-                            <span className="mt-1 block text-[10px] font-semibold uppercase text-[#a3b693]">
-                              Unread
+                          {unread > 0 ? (
+                            <span className="mt-1 ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-[#a3b693] px-1.5 text-[10px] font-bold text-white">
+                              {unread}
                             </span>
                           ) : null}
                         </div>
@@ -648,14 +703,35 @@ function ClientCommsPage() {
             <div className="rounded-2xl border border-border bg-card p-5">
               {selectedMemberMsg ? (
                 <>
-                  <h3 className="font-display text-lg font-semibold">{selectedMemberMsg.memberName}</h3>
-                  <p className="text-xs text-muted-foreground">{selectedMemberMsg.memberEmail || "—"}</p>
-                  <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    {selectedMemberMsg.subject?.trim() || "No subject"} ·{" "}
-                    {formatDate(selectedMemberMsg.created_at)}
+                  <h3 className="font-display text-lg font-semibold">
+                    {selectedMemberMsg.memberName}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {selectedMemberMsg.memberEmail || "—"}
                   </p>
-                  <div className="mt-3 max-h-48 overflow-y-auto rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-sm whitespace-pre-wrap">
-                    {selectedMemberMsg.body}
+                  <div className="mt-3 flex max-h-[28rem] flex-col gap-2 overflow-y-auto rounded-lg border border-border/60 bg-muted/20 p-3">
+                    {threadItems.map((t) => (
+                      <div
+                        key={t.id}
+                        className={cn(
+                          "max-w-[85%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap",
+                          t.fromMember
+                            ? "self-start rounded-bl-sm bg-card ring-1 ring-border"
+                            : "self-end rounded-br-sm bg-[#e8efe3] text-[#2f3d29]",
+                        )}
+                      >
+                        {t.subject?.trim() && !/^re:/i.test(t.subject.trim()) ? (
+                          <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide opacity-70">
+                            {t.subject.trim()}
+                          </p>
+                        ) : null}
+                        {t.body}
+                        <p className="mt-1 text-[10px] opacity-60">
+                          {t.fromMember ? selectedMemberMsg.memberName.split(" ")[0] : "One Flow"} ·{" "}
+                          {formatDate(t.at)}
+                        </p>
+                      </div>
+                    ))}
                   </div>
                   <div className="mt-4 space-y-3 border-t border-border pt-4">
                     <div className="grid gap-1.5">
@@ -693,7 +769,7 @@ function ClientCommsPage() {
                 </>
               ) : (
                 <p className="py-16 text-center text-sm text-muted-foreground">
-                  Select a message to read and reply.
+                  Select a member to see the conversation and reply.
                 </p>
               )}
             </div>
@@ -770,7 +846,11 @@ function ClientCommsPage() {
                 disabled={sending || !sendToId}
                 className="mt-4 gap-2 bg-[#a3b693] text-white hover:bg-[#8fa67d]"
               >
-                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                {sending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
                 {sendToId === ALL_MEMBERS_RECIPIENT ? "Send to all members" : "Send message"}
               </Button>
             </div>
@@ -824,9 +904,7 @@ function ClientCommsPage() {
                   ))}
                 </div>
               ) : announcements.length === 0 ? (
-                <p className="mt-4 text-sm text-muted-foreground">
-                  No announcements sent yet.
-                </p>
+                <p className="mt-4 text-sm text-muted-foreground">No announcements sent yet.</p>
               ) : (
                 <ul className="mt-3 space-y-3">
                   {announcements.slice(0, 6).map((m) => (
