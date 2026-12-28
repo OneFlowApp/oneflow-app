@@ -96,6 +96,8 @@ type LineItem = {
   confirmed?: boolean;
   /** The rate their rate rules give for this class (null when no rule matches). */
   rule_rate_zar?: number | null;
+  /** Guide's reason when they changed the rate from their set rate. */
+  rate_reason?: string | null;
 };
 
 /** Which rate group a class falls in. */
@@ -220,6 +222,7 @@ function PayoutsPage() {
   // Guide side
   const [guideClasses, setGuideClasses] = useState<LineItem[]>([]);
   const [rates, setRates] = useState<Record<string, string>>({});
+  const [rateReasons, setRateReasons] = useState<Record<string, string>>({});
   /** Lines the guide has ticked as correct. */
   const [confirmedLines, setConfirmedLines] = useState<Record<string, boolean>>({});
   const [loadingClasses, setLoadingClasses] = useState(false);
@@ -486,6 +489,7 @@ function PayoutsPage() {
       next[it.class_id ?? ""] = r == null ? "" : String(r);
     }
     setRates(next);
+    setRateReasons({});
     setConfirmedLines({});
   }, [guideClasses, myRates]);
 
@@ -556,12 +560,20 @@ function PayoutsPage() {
             ...it,
             confirmed: !!confirmedLines[it.class_id ?? ""],
             rule_rate_zar: rule,
+            rate_reason: rateDiffersFromRule(v, myRates, it)
+              ? (rateReasons[it.class_id ?? ""] ?? "").trim()
+              : null,
           };
           return v === "free"
             ? { ...base, rate_zar: 0, free: true }
             : { ...base, rate_zar: Number(v || 0), free: false };
         })
         .filter((it) => it.empty_outcome !== "left" && (it.free || it.rate_zar > 0));
+      if (lineItems.some((it) => it.rate_reason === "")) {
+        toast.error("You changed a rate. Please write the reason under that class");
+        setSubmitting(false);
+        return;
+      }
       if (lineItems.length === 0) {
         toast.error("Add a rate, or mark Free, for at least one class");
         setSubmitting(false);
@@ -930,6 +942,8 @@ function PayoutsPage() {
               setConfirmedLines((c) => ({ ...c, [id]: false }));
             }}
             toggleConfirmed={(id) => setConfirmedLines((c) => ({ ...c, [id]: !c[id] }))}
+            reasons={rateReasons}
+            setReason={(id, v) => setRateReasons((r) => ({ ...r, [id]: v }))}
           />
           <ClassRateGroup
             title="Wellzone"
@@ -942,6 +956,8 @@ function PayoutsPage() {
               setConfirmedLines((c) => ({ ...c, [id]: false }));
             }}
             toggleConfirmed={(id) => setConfirmedLines((c) => ({ ...c, [id]: !c[id] }))}
+            reasons={rateReasons}
+            setReason={(id, v) => setRateReasons((r) => ({ ...r, [id]: v }))}
           />
           <div className="rounded-2xl border border-[#c5d4b8]/80 bg-[#f4f7f0]/70 p-5 text-right shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wide text-[#3d4f36]">
@@ -1180,6 +1196,10 @@ function PayoutsPage() {
         <InvoiceDetail
           inv={detail}
           isAdmin={isAdmin}
+          onUpdated={(next) => {
+            setDetail(next);
+            void loadInvoices();
+          }}
           onApprove={() => detail && void setStatus(detail, "approved")}
           onMarkPaid={() => detail && void setStatus(detail, "paid")}
           onEmailCopy={detail && detail.guide_id === me ? () => void sendCopy(detail) : undefined}
@@ -1398,6 +1418,8 @@ function ClassRateGroup({
   confirmed,
   setRate,
   toggleConfirmed,
+  reasons,
+  setReason,
 }: {
   title: string;
   items: LineItem[];
@@ -1406,6 +1428,8 @@ function ClassRateGroup({
   confirmed: Record<string, boolean>;
   setRate: (id: string, v: string) => void;
   toggleConfirmed: (id: string) => void;
+  reasons: Record<string, string>;
+  setReason: (id: string, v: string) => void;
 }) {
   const [rosterFor, setRosterFor] = useState<LineItem | null>(null);
   if (items.length === 0) return null;
@@ -1545,11 +1569,42 @@ function ClassRateGroup({
                 </button>
               </div>
             )}
+            {(() => {
+              const id = it.class_id ?? "";
+              if (it.empty_outcome === "left" || !rateDiffersFromRule(rates[id], myRates, it))
+                return null;
+              const rule = ruleRateFor(myRates, it.class_type, it.participants);
+              return (
+                <div className="sm:col-span-2">
+                  <Label htmlFor={`reason-${id}`} className="text-xs font-semibold text-[#8a6d12]">
+                    Your rate for this class is {formatRand(Number(rule))}. Why are you changing it?
+                  </Label>
+                  <Input
+                    id={`reason-${id}`}
+                    value={reasons[id] ?? ""}
+                    onChange={(e) => setReason(id, e.target.value)}
+                    placeholder="Reason (required)"
+                    className="mt-1"
+                  />
+                </div>
+              );
+            })()}
           </li>
         ))}
       </ul>
     </section>
   );
+}
+
+/** A typed rate that isn't the guide's set rate for this class (Free doesn't count). */
+function rateDiffersFromRule(
+  value: string | undefined,
+  myRates: GuideRateRule[],
+  it: LineItem,
+): boolean {
+  if (!value || value === "free") return false;
+  const rule = ruleRateFor(myRates, it.class_type, it.participants);
+  return rule != null && Number(value) !== Number(rule);
 }
 
 /** Classes marked "Teacher left" (empty class, guide went home): never paid. */
@@ -1567,6 +1622,7 @@ async function fetchLeftClassIds(lines: LineItem[]): Promise<Set<string>> {
 function InvoiceDetail({
   inv,
   isAdmin,
+  onUpdated,
   onApprove,
   onMarkPaid,
   onEmailCopy,
@@ -1578,7 +1634,38 @@ function InvoiceDetail({
   onMarkPaid: () => void;
   onEmailCopy?: () => void;
   sendingCopy?: boolean;
+  /** Admin changed a line's rate on a pending invoice. */
+  onUpdated?: (inv: InvoiceRow) => void;
 }) {
+  // Admin: change one class's rate on a pending invoice (e.g. a guide typed R760 instead of R380).
+  const [editIdx, setEditIdx] = useState<number | null>(null);
+  const [editValue, setEditValue] = useState("");
+  const [savingRate, setSavingRate] = useState(false);
+  const canEditRates = isAdmin && inv?.status === "pending";
+  const saveRate = async (idx: number, value: number) => {
+    if (!inv) return;
+    if (!Number.isFinite(value) || value < 0) {
+      toast.error("Enter a rate of R0 or more");
+      return;
+    }
+    const lines = inv.line_items.map((l, i) =>
+      i === idx ? { ...l, rate_zar: value, free: value === 0 ? l.free : false } : l,
+    );
+    const total = lines.reduce((sum, l) => sum + (l.free ? 0 : Number(l.rate_zar || 0)), 0);
+    setSavingRate(true);
+    const { error } = await supabase
+      .from("guide_invoices")
+      .update({ line_items: lines, total_amount: total })
+      .eq("id", inv.id);
+    setSavingRate(false);
+    if (error) {
+      toast.error(supabaseErrorMessage(error, "Could not change the rate"));
+      return;
+    }
+    setEditIdx(null);
+    toast.success(`Rate changed to ${formatRand(value)}. New total ${formatRand(total)}.`);
+    onUpdated?.({ ...inv, line_items: lines, total_amount: total });
+  };
   // Invoices submitted before invoicing details existed (or before a guide filled them in)
   // have no copy saved. Show the guide's current details and Longkloof's Billed to instead.
   const [fallbackDetails, setFallbackDetails] = useState<GuideInvoiceDetails | null>(null);
@@ -1749,12 +1836,64 @@ function InvoiceDetail({
                         {li.participants}/{li.capacity}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {li.free ? "Free" : formatRand(li.rate_zar)}
+                        {editIdx === idx ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              value={editValue}
+                              onChange={(e) => setEditValue(e.target.value)}
+                              className="h-8 w-20 text-right"
+                              autoFocus
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-8 px-2"
+                              disabled={savingRate}
+                              onClick={() => void saveRate(idx, Number(editValue))}
+                            >
+                              Save
+                            </Button>
+                          </span>
+                        ) : canEditRates && !left ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditIdx(idx);
+                              setEditValue(String(li.free ? 0 : li.rate_zar));
+                            }}
+                            className="underline decoration-dotted underline-offset-2"
+                            title="Change this rate"
+                          >
+                            {li.free ? "Free" : formatRand(li.rate_zar)}
+                          </button>
+                        ) : li.free ? (
+                          "Free"
+                        ) : (
+                          formatRand(li.rate_zar)
+                        )}
                         {!li.free &&
                         li.rule_rate_zar != null &&
                         li.rule_rate_zar !== li.rate_zar ? (
                           <span className="block text-[11px] font-semibold text-[#8a6d12]">
                             Rate is {formatRand(li.rule_rate_zar)}
+                            {li.rate_reason ? (
+                              <span className="block font-normal text-foreground">
+                                Reason: “{li.rate_reason}”
+                              </span>
+                            ) : null}
+                            {canEditRates && !left && editIdx !== idx ? (
+                              <button
+                                type="button"
+                                disabled={savingRate}
+                                onClick={() => void saveRate(idx, Number(li.rule_rate_zar))}
+                                className="ml-1 rounded bg-[#a3b693] px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                              >
+                                Use {formatRand(li.rule_rate_zar)}
+                              </button>
+                            ) : null}
                           </span>
                         ) : null}
                       </td>
