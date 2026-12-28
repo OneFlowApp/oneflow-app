@@ -49,6 +49,13 @@ function e164(phone: string | null): string | undefined {
   return undefined;
 }
 
+/** Past time, no milliseconds (Klaviyo rejects anything else for historical consent). */
+function consentedAt(optInAt: string | null): string {
+  const t = optInAt ? new Date(optInAt).getTime() : NaN;
+  const safe = Number.isFinite(t) ? Math.min(t, Date.now() - 3_600_000) : Date.now() - 3_600_000;
+  return new Date(safe).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 async function klaviyo(key: string, path: string, body: unknown): Promise<void> {
   const res = await fetch(`${API}${path}`, {
     method: "POST",
@@ -110,15 +117,7 @@ async function sendProfile(key: string, listId: string, p: Payload) {
                   email: {
                     marketing:
                       consent === "SUBSCRIBED"
-                        ? {
-                            consent,
-                            consented_at: new Date(
-                              Math.min(
-                                Date.now() - 60_000,
-                                new Date(p.marketing_opt_in_at ?? Date.now() - 60_000).getTime(),
-                              ),
-                            ).toISOString(),
-                          }
+                        ? { consent, consented_at: consentedAt(p.marketing_opt_in_at) }
                         : { consent },
                   },
                 },
