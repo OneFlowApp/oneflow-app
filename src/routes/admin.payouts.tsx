@@ -1651,6 +1651,19 @@ function InvoiceDetail({
     const lines = inv.line_items.map((l, i) =>
       i === idx ? { ...l, rate_zar: value, free: value === 0 ? l.free : false } : l,
     );
+    await saveLines(
+      lines,
+      (total) => `Rate changed to ${formatRand(value)}. New total ${formatRand(total)}.`,
+    );
+  };
+  // Take a class off (e.g. a cover: another guide taught it).
+  const removeLine = async (idx: number) => {
+    if (!inv) return;
+    const lines = inv.line_items.filter((_, i) => i !== idx);
+    await saveLines(lines, (total) => `Class taken off. New total ${formatRand(total)}.`);
+  };
+  const saveLines = async (lines: LineItem[], message: (total: number) => string) => {
+    if (!inv) return;
     const total = lines.reduce((sum, l) => sum + (l.free ? 0 : Number(l.rate_zar || 0)), 0);
     setSavingRate(true);
     const { error } = await supabase
@@ -1663,7 +1676,7 @@ function InvoiceDetail({
       return;
     }
     setEditIdx(null);
-    toast.success(`Rate changed to ${formatRand(value)}. New total ${formatRand(total)}.`);
+    toast.success(message(total));
     onUpdated?.({ ...inv, line_items: lines, total_amount: total });
   };
   // Invoices submitted before invoicing details existed (or before a guide filled them in)
@@ -1808,6 +1821,7 @@ function InvoiceDetail({
                   <th className="px-3 py-2 text-left">Class</th>
                   <th className="px-3 py-2 text-left">Type</th>
                   <th className="px-3 py-2 text-right">Participants</th>
+                  <th className="px-3 py-2 text-right">Base rate</th>
                   <th className="px-3 py-2 text-right">Rate</th>
                 </tr>
               </thead>
@@ -1834,6 +1848,9 @@ function InvoiceDetail({
                       <td className="px-3 py-2 text-muted-foreground">{li.class_type}</td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {li.participants}/{li.capacity}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                        {li.rule_rate_zar != null ? formatRand(li.rule_rate_zar) : "—"}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {editIdx === idx ? (
@@ -1896,6 +1913,16 @@ function InvoiceDetail({
                             ) : null}
                           </span>
                         ) : null}
+                        {canEditRates && editIdx !== idx ? (
+                          <button
+                            type="button"
+                            disabled={savingRate}
+                            onClick={() => void removeLine(idx)}
+                            className="mt-0.5 block w-full text-right text-[11px] font-semibold text-destructive no-underline"
+                          >
+                            Remove
+                          </button>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -1903,7 +1930,7 @@ function InvoiceDetail({
               </tbody>
               <tfoot>
                 <tr className="border-t border-border bg-muted/20">
-                  <td colSpan={4} className="px-3 py-2 text-right font-semibold">
+                  <td colSpan={5} className="px-3 py-2 text-right font-semibold">
                     Total
                   </td>
                   <td className="px-3 py-2 text-right font-bold tabular-nums">
