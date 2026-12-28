@@ -1180,6 +1180,10 @@ function PayoutsPage() {
         <InvoiceDetail
           inv={detail}
           isAdmin={isAdmin}
+          onUpdated={(next) => {
+            setDetail(next);
+            void loadInvoices();
+          }}
           onApprove={() => detail && void setStatus(detail, "approved")}
           onMarkPaid={() => detail && void setStatus(detail, "paid")}
           onEmailCopy={detail && detail.guide_id === me ? () => void sendCopy(detail) : undefined}
@@ -1567,6 +1571,7 @@ async function fetchLeftClassIds(lines: LineItem[]): Promise<Set<string>> {
 function InvoiceDetail({
   inv,
   isAdmin,
+  onUpdated,
   onApprove,
   onMarkPaid,
   onEmailCopy,
@@ -1578,7 +1583,38 @@ function InvoiceDetail({
   onMarkPaid: () => void;
   onEmailCopy?: () => void;
   sendingCopy?: boolean;
+  /** Admin changed a line's rate on a pending invoice. */
+  onUpdated?: (inv: InvoiceRow) => void;
 }) {
+  // Admin: change one class's rate on a pending invoice (e.g. a guide typed R760 instead of R380).
+  const [editIdx, setEditIdx] = useState<number | null>(null);
+  const [editValue, setEditValue] = useState("");
+  const [savingRate, setSavingRate] = useState(false);
+  const canEditRates = isAdmin && inv?.status === "pending";
+  const saveRate = async (idx: number, value: number) => {
+    if (!inv) return;
+    if (!Number.isFinite(value) || value < 0) {
+      toast.error("Enter a rate of R0 or more");
+      return;
+    }
+    const lines = inv.line_items.map((l, i) =>
+      i === idx ? { ...l, rate_zar: value, free: value === 0 ? l.free : false } : l,
+    );
+    const total = lines.reduce((sum, l) => sum + (l.free ? 0 : Number(l.rate_zar || 0)), 0);
+    setSavingRate(true);
+    const { error } = await supabase
+      .from("guide_invoices")
+      .update({ line_items: lines, total_amount: total })
+      .eq("id", inv.id);
+    setSavingRate(false);
+    if (error) {
+      toast.error(supabaseErrorMessage(error, "Could not change the rate"));
+      return;
+    }
+    setEditIdx(null);
+    toast.success(`Rate changed to ${formatRand(value)}. New total ${formatRand(total)}.`);
+    onUpdated?.({ ...inv, line_items: lines, total_amount: total });
+  };
   // Invoices submitted before invoicing details existed (or before a guide filled them in)
   // have no copy saved. Show the guide's current details and Longkloof's Billed to instead.
   const [fallbackDetails, setFallbackDetails] = useState<GuideInvoiceDetails | null>(null);
@@ -1749,12 +1785,59 @@ function InvoiceDetail({
                         {li.participants}/{li.capacity}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {li.free ? "Free" : formatRand(li.rate_zar)}
+                        {editIdx === idx ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              value={editValue}
+                              onChange={(e) => setEditValue(e.target.value)}
+                              className="h-8 w-20 text-right"
+                              autoFocus
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-8 px-2"
+                              disabled={savingRate}
+                              onClick={() => void saveRate(idx, Number(editValue))}
+                            >
+                              Save
+                            </Button>
+                          </span>
+                        ) : canEditRates && !left ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditIdx(idx);
+                              setEditValue(String(li.free ? 0 : li.rate_zar));
+                            }}
+                            className="underline decoration-dotted underline-offset-2"
+                            title="Change this rate"
+                          >
+                            {li.free ? "Free" : formatRand(li.rate_zar)}
+                          </button>
+                        ) : li.free ? (
+                          "Free"
+                        ) : (
+                          formatRand(li.rate_zar)
+                        )}
                         {!li.free &&
                         li.rule_rate_zar != null &&
                         li.rule_rate_zar !== li.rate_zar ? (
                           <span className="block text-[11px] font-semibold text-[#8a6d12]">
                             Rate is {formatRand(li.rule_rate_zar)}
+                            {canEditRates && !left && editIdx !== idx ? (
+                              <button
+                                type="button"
+                                disabled={savingRate}
+                                onClick={() => void saveRate(idx, Number(li.rule_rate_zar))}
+                                className="ml-1 rounded bg-[#a3b693] px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                              >
+                                Use {formatRand(li.rule_rate_zar)}
+                              </button>
+                            ) : null}
                           </span>
                         ) : null}
                       </td>
