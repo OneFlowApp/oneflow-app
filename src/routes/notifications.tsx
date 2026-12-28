@@ -55,11 +55,6 @@ const ROWS: { key: keyof Prefs; label: string; description: string }[] = [
     label: "Cancellation alerts",
     description: "If a class you booked is cancelled or changed.",
   },
-  {
-    key: "promotional_updates",
-    label: "Promotional updates",
-    description: "Offers, challenges, and studio news.",
-  },
 ];
 
 function NotificationsPage() {
