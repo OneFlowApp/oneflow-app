@@ -1396,7 +1396,14 @@ function CustomersPage() {
                       </td>
                       <td className={CUSTOMERS_COL.nameTd}>
                         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="truncate font-semibold text-foreground">{m.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => openProfileSheet(m.id)}
+                            className="truncate text-left font-semibold text-foreground underline-offset-2 hover:text-[#3d4f36] hover:underline"
+                            title={`Open ${m.name}'s profile`}
+                          >
+                            {m.name}
+                          </button>
                           {m.isReturningLegacy ? (
                             <span className="shrink-0 rounded-full bg-[#e8efe3] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#3d4f36]">
                               Returning member
