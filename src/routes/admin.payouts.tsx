@@ -96,6 +96,8 @@ type LineItem = {
   confirmed?: boolean;
   /** The rate their rate rules give for this class (null when no rule matches). */
   rule_rate_zar?: number | null;
+  /** Guide's reason when they changed the rate from their set rate. */
+  rate_reason?: string | null;
 };
 
 /** Which rate group a class falls in. */
@@ -220,6 +222,7 @@ function PayoutsPage() {
   // Guide side
   const [guideClasses, setGuideClasses] = useState<LineItem[]>([]);
   const [rates, setRates] = useState<Record<string, string>>({});
+  const [rateReasons, setRateReasons] = useState<Record<string, string>>({});
   /** Lines the guide has ticked as correct. */
   const [confirmedLines, setConfirmedLines] = useState<Record<string, boolean>>({});
   const [loadingClasses, setLoadingClasses] = useState(false);
@@ -486,6 +489,7 @@ function PayoutsPage() {
       next[it.class_id ?? ""] = r == null ? "" : String(r);
     }
     setRates(next);
+    setRateReasons({});
     setConfirmedLines({});
   }, [guideClasses, myRates]);
 
@@ -556,12 +560,20 @@ function PayoutsPage() {
             ...it,
             confirmed: !!confirmedLines[it.class_id ?? ""],
             rule_rate_zar: rule,
+            rate_reason: rateDiffersFromRule(v, myRates, it)
+              ? (rateReasons[it.class_id ?? ""] ?? "").trim()
+              : null,
           };
           return v === "free"
             ? { ...base, rate_zar: 0, free: true }
             : { ...base, rate_zar: Number(v || 0), free: false };
         })
         .filter((it) => it.empty_outcome !== "left" && (it.free || it.rate_zar > 0));
+      if (lineItems.some((it) => it.rate_reason === "")) {
+        toast.error("You changed a rate. Please write the reason under that class");
+        setSubmitting(false);
+        return;
+      }
       if (lineItems.length === 0) {
         toast.error("Add a rate, or mark Free, for at least one class");
         setSubmitting(false);
@@ -930,6 +942,8 @@ function PayoutsPage() {
               setConfirmedLines((c) => ({ ...c, [id]: false }));
             }}
             toggleConfirmed={(id) => setConfirmedLines((c) => ({ ...c, [id]: !c[id] }))}
+            reasons={rateReasons}
+            setReason={(id, v) => setRateReasons((r) => ({ ...r, [id]: v }))}
           />
           <ClassRateGroup
             title="Wellzone"
@@ -942,6 +956,8 @@ function PayoutsPage() {
               setConfirmedLines((c) => ({ ...c, [id]: false }));
             }}
             toggleConfirmed={(id) => setConfirmedLines((c) => ({ ...c, [id]: !c[id] }))}
+            reasons={rateReasons}
+            setReason={(id, v) => setRateReasons((r) => ({ ...r, [id]: v }))}
           />
           <div className="rounded-2xl border border-[#c5d4b8]/80 bg-[#f4f7f0]/70 p-5 text-right shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wide text-[#3d4f36]">
@@ -1402,6 +1418,8 @@ function ClassRateGroup({
   confirmed,
   setRate,
   toggleConfirmed,
+  reasons,
+  setReason,
 }: {
   title: string;
   items: LineItem[];
@@ -1410,6 +1428,8 @@ function ClassRateGroup({
   confirmed: Record<string, boolean>;
   setRate: (id: string, v: string) => void;
   toggleConfirmed: (id: string) => void;
+  reasons: Record<string, string>;
+  setReason: (id: string, v: string) => void;
 }) {
   const [rosterFor, setRosterFor] = useState<LineItem | null>(null);
   if (items.length === 0) return null;
@@ -1549,11 +1569,42 @@ function ClassRateGroup({
                 </button>
               </div>
             )}
+            {(() => {
+              const id = it.class_id ?? "";
+              if (it.empty_outcome === "left" || !rateDiffersFromRule(rates[id], myRates, it))
+                return null;
+              const rule = ruleRateFor(myRates, it.class_type, it.participants);
+              return (
+                <div className="sm:col-span-2">
+                  <Label htmlFor={`reason-${id}`} className="text-xs font-semibold text-[#8a6d12]">
+                    Your rate for this class is {formatRand(Number(rule))}. Why are you changing it?
+                  </Label>
+                  <Input
+                    id={`reason-${id}`}
+                    value={reasons[id] ?? ""}
+                    onChange={(e) => setReason(id, e.target.value)}
+                    placeholder="Reason (required)"
+                    className="mt-1"
+                  />
+                </div>
+              );
+            })()}
           </li>
         ))}
       </ul>
     </section>
   );
+}
+
+/** A typed rate that isn't the guide's set rate for this class (Free doesn't count). */
+function rateDiffersFromRule(
+  value: string | undefined,
+  myRates: GuideRateRule[],
+  it: LineItem,
+): boolean {
+  if (!value || value === "free") return false;
+  const rule = ruleRateFor(myRates, it.class_type, it.participants);
+  return rule != null && Number(value) !== Number(rule);
 }
 
 /** Classes marked "Teacher left" (empty class, guide went home): never paid. */
@@ -1828,6 +1879,11 @@ function InvoiceDetail({
                         li.rule_rate_zar !== li.rate_zar ? (
                           <span className="block text-[11px] font-semibold text-[#8a6d12]">
                             Rate is {formatRand(li.rule_rate_zar)}
+                            {li.rate_reason ? (
+                              <span className="block font-normal text-foreground">
+                                Reason: “{li.rate_reason}”
+                              </span>
+                            ) : null}
                             {canEditRates && !left && editIdx !== idx ? (
                               <button
                                 type="button"
