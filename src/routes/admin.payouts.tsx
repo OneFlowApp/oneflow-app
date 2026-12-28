@@ -737,6 +737,20 @@ function PayoutsPage() {
     if (next === "approved") {
       patch.approved_by = user?.id ?? null;
       patch.approved_at = new Date().toISOString();
+      // Classes marked "Teacher left" are taken off before approving, even if they were marked
+      // after the guide submitted.
+      const left = await fetchLeftClassIds(inv.line_items ?? []);
+      if (left.size > 0) {
+        const kept = (inv.line_items ?? []).filter((l) => !l.class_id || !left.has(l.class_id));
+        patch.line_items = kept;
+        patch.total_amount = kept.reduce(
+          (sum, l) => sum + (l.free ? 0 : Number(l.rate_zar || 0)),
+          0,
+        );
+        toast.message(
+          `${left.size} "Teacher left" class${left.size === 1 ? "" : "es"} taken off. New total ${formatRand(Number(patch.total_amount))}.`,
+        );
+      }
     }
     if (next === "paid") {
       patch.paid_at = new Date().toISOString();
@@ -1538,6 +1552,18 @@ function ClassRateGroup({
   );
 }
 
+/** Classes marked "Teacher left" (empty class, guide went home): never paid. */
+async function fetchLeftClassIds(lines: LineItem[]): Promise<Set<string>> {
+  const ids = lines.map((l) => l.class_id).filter((x): x is string => Boolean(x));
+  if (ids.length === 0) return new Set();
+  const { data } = await supabase
+    .from("empty_class_checkins")
+    .select("class_id")
+    .in("class_id", ids)
+    .eq("outcome", "left");
+  return new Set(((data ?? []) as { class_id: string }[]).map((r) => r.class_id));
+}
+
 function InvoiceDetail({
   inv,
   isAdmin,
@@ -1557,6 +1583,22 @@ function InvoiceDetail({
   // have no copy saved. Show the guide's current details and Longkloof's Billed to instead.
   const [fallbackDetails, setFallbackDetails] = useState<GuideInvoiceDetails | null>(null);
   const [fallbackBillTo, setFallbackBillTo] = useState<BillTo | null>(null);
+  const [leftIds, setLeftIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    setLeftIds(new Set());
+    if (!inv || inv.status !== "pending") return;
+    let alive = true;
+    void fetchLeftClassIds(inv.line_items ?? []).then((ids) => alive && setLeftIds(ids));
+    return () => {
+      alive = false;
+    };
+  }, [inv]);
+  const payableTotal =
+    leftIds.size > 0
+      ? (inv?.line_items ?? [])
+          .filter((l) => !l.class_id || !leftIds.has(l.class_id))
+          .reduce((sum, l) => sum + (l.free ? 0 : Number(l.rate_zar || 0)), 0)
+      : (inv?.total_amount ?? 0);
   useEffect(() => {
     setFallbackDetails(null);
     setFallbackBillTo(null);
@@ -1683,24 +1725,42 @@ function InvoiceDetail({
                 </tr>
               </thead>
               <tbody>
-                {inv.line_items.map((li, idx) => (
-                  <tr key={idx} className="border-t border-border">
-                    <td className="px-3 py-2">{formatDay(li.starts_at)}</td>
-                    <td className="px-3 py-2">{li.class_name}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{li.class_type}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {li.participants}/{li.capacity}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {li.free ? "Free" : formatRand(li.rate_zar)}
-                      {!li.free && li.rule_rate_zar != null && li.rule_rate_zar !== li.rate_zar ? (
-                        <span className="block text-[11px] font-semibold text-[#8a6d12]">
-                          Rate is {formatRand(li.rule_rate_zar)}
-                        </span>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
+                {inv.line_items.map((li, idx) => {
+                  const left = Boolean(li.class_id && leftIds.has(li.class_id));
+                  return (
+                    <tr
+                      key={idx}
+                      className={cn(
+                        "border-t border-border",
+                        left && "text-muted-foreground line-through",
+                      )}
+                    >
+                      <td className="px-3 py-2">{formatDay(li.starts_at)}</td>
+                      <td className="px-3 py-2">
+                        {li.class_name}
+                        {left ? (
+                          <span className="ml-2 inline-block rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-destructive no-underline">
+                            Teacher left · not paid
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground">{li.class_type}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {li.participants}/{li.capacity}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {li.free ? "Free" : formatRand(li.rate_zar)}
+                        {!li.free &&
+                        li.rule_rate_zar != null &&
+                        li.rule_rate_zar !== li.rate_zar ? (
+                          <span className="block text-[11px] font-semibold text-[#8a6d12]">
+                            Rate is {formatRand(li.rule_rate_zar)}
+                          </span>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr className="border-t border-border bg-muted/20">
@@ -1708,7 +1768,16 @@ function InvoiceDetail({
                     Total
                   </td>
                   <td className="px-3 py-2 text-right font-bold tabular-nums">
-                    {formatRand(inv.total_amount)}
+                    {leftIds.size > 0 ? (
+                      <>
+                        <span className="block text-[11px] font-normal text-muted-foreground line-through">
+                          {formatRand(inv.total_amount)}
+                        </span>
+                        {formatRand(payableTotal)}
+                      </>
+                    ) : (
+                      formatRand(inv.total_amount)
+                    )}
                   </td>
                 </tr>
               </tfoot>
