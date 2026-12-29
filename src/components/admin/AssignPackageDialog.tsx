@@ -133,11 +133,14 @@ type ProductPick = {
 };
 
 /** Where a manually assigned pack was paid for. */
-type PayWhere = "none" | "green_point" | "studio";
+type PayWhere = "none" | "green_point" | "studio" | "gift_voucher";
 const PAY_WHERE_ID: Record<PayWhere, string> = {
   none: "manual_assignment",
   green_point: "manual_green_point",
   studio: "manual_studio",
+  // Paid with a One Flow gift voucher: the money came in when the voucher was sold, so this
+  // isn't counted as revenue again.
+  gift_voucher: "manual_gift_voucher",
 };
 
 /** Products with no section, or a section that no longer exists, are grouped here. */
@@ -703,7 +706,15 @@ export function AssignPackageDialog({
     const total = isUnlimited ? rawCount : Math.trunc(rawCount);
     const paidZar = Number(payAmount.replace(",", "."));
     if (payWhere !== "none" && !(paidZar > 0)) {
-      toast.error("Enter the amount the member paid.");
+      toast.error(
+        payWhere === "gift_voucher"
+          ? "Enter the voucher value used."
+          : "Enter the amount the member paid.",
+      );
+      return;
+    }
+    if (payWhere === "gift_voucher" && !payRef.trim()) {
+      toast.error("Enter the gift voucher code.");
       return;
     }
     // The Seeker is always both studios, whatever its product setting.
@@ -1351,12 +1362,13 @@ export function AssignPackageDialog({
                     The pass gives them access. Only money taken at Longkloof counts as Longkloof
                     revenue.
                   </p>
-                  <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="grid gap-2 sm:grid-cols-2">
                     {(
                       [
                         ["none", "Not paid (comp)"],
                         ["green_point", "At De Waterkant (Mindbody)"],
                         ["studio", "Here, at the Longkloof desk"],
+                        ["gift_voucher", "Gift voucher"],
                       ] as const
                     ).map(([v, label]) => (
                       <button
@@ -1376,7 +1388,11 @@ export function AssignPackageDialog({
                   {payWhere !== "none" ? (
                     <div className="grid gap-2 sm:grid-cols-2">
                       <div className="grid gap-1">
-                        <Label htmlFor="assign-pay-amount">Amount paid (R)</Label>
+                        <Label htmlFor="assign-pay-amount">
+                          {payWhere === "gift_voucher"
+                            ? "Voucher value used (R)"
+                            : "Amount paid (R)"}
+                        </Label>
                         <Input
                           id="assign-pay-amount"
                           inputMode="decimal"
@@ -1386,12 +1402,20 @@ export function AssignPackageDialog({
                         />
                       </div>
                       <div className="grid gap-1">
-                        <Label htmlFor="assign-pay-ref">Receipt / reference (optional)</Label>
+                        <Label htmlFor="assign-pay-ref">
+                          {payWhere === "gift_voucher"
+                            ? "Voucher code"
+                            : "Receipt / reference (optional)"}
+                        </Label>
                         <Input
                           id="assign-pay-ref"
                           value={payRef}
                           onChange={(e) => setPayRef(e.target.value)}
-                          placeholder="e.g. Mindbody sale #"
+                          placeholder={
+                            payWhere === "gift_voucher"
+                              ? "e.g. OF-GIFT-1234"
+                              : "e.g. Mindbody sale #"
+                          }
                         />
                       </div>
                     </div>

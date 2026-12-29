@@ -92,12 +92,13 @@ type TxRow = {
   loadedBy: string | null;
 };
 
-type PaidWhere = "online" | "green_point" | "studio" | "comp";
+type PaidWhere = "online" | "green_point" | "studio" | "gift_voucher" | "comp";
 
 const PAID_WHERE_LABEL: Record<PaidWhere, string> = {
   online: "Online (Yoco)",
   green_point: "Paid at De Waterkant",
   studio: "Paid at Longkloof desk",
+  gift_voucher: "Gift voucher",
   comp: "Comp / assigned",
 };
 
@@ -105,6 +106,7 @@ function paidWhereFromId(id: string | null): PaidWhere {
   if (isRecordedYocoPayment(id)) return "online";
   if (id === "manual_green_point") return "green_point";
   if (id === "manual_studio") return "studio";
+  if (id === "manual_gift_voucher") return "gift_voucher";
   return "comp";
 }
 

@@ -52,11 +52,20 @@ type Row = {
 
 type Where = "green_point" | "studio" | "none";
 
-function howAndWhere(id: string | null): { how: string; where: string; online: boolean; desk: boolean } {
-  if (isRecordedYocoPayment(id)) return { how: "Online (Yoco)", where: "App / website", online: true, desk: false };
+function howAndWhere(id: string | null): {
+  how: string;
+  where: string;
+  online: boolean;
+  desk: boolean;
+} {
+  if (isRecordedYocoPayment(id))
+    return { how: "Online (Yoco)", where: "App / website", online: true, desk: false };
   if (id?.startsWith("manual_green_point"))
     return { how: "Mindbody (De Waterkant)", where: "De Waterkant", online: false, desk: true };
-  if (id?.startsWith("manual_studio")) return { how: "Card / cash at the desk", where: "Longkloof desk", online: false, desk: true };
+  if (id?.startsWith("manual_studio"))
+    return { how: "Card / cash at the desk", where: "Longkloof desk", online: false, desk: true };
+  if (id?.startsWith("manual_gift_voucher"))
+    return { how: "Gift voucher", where: "Longkloof desk", online: false, desk: false };
   return { how: "Comp / assigned", where: "—", online: false, desk: false };
 }
 
@@ -90,7 +99,9 @@ export function MultiStudioSection() {
       // Guides are left out: their both-studio access is a staff perk, not a member pass.
       const { data: guideRows } = await supabase.from("guides").select("profile_id");
       const guideIds = new Set(
-        ((guideRows ?? []) as { profile_id: string | null }[]).map((g) => g.profile_id).filter(Boolean) as string[],
+        ((guideRows ?? []) as { profile_id: string | null }[])
+          .map((g) => g.profile_id)
+          .filter(Boolean) as string[],
       );
       const nowIso = new Date().toISOString();
       const { data, error: err } = await supabase
@@ -120,7 +131,12 @@ export function MultiStudioSection() {
         const pay = howAndWhere(r.yoco_payment_id ?? null);
         const key = pay.online
           ? `y|${r.yoco_payment_id}`
-          : [r.profile_id, r.product_id ?? r.product_name, r.yoco_payment_id, String(r.created_at ?? "").slice(0, 16)].join("|");
+          : [
+              r.profile_id,
+              r.product_id ?? r.product_name,
+              r.yoco_payment_id,
+              String(r.created_at ?? "").slice(0, 16),
+            ].join("|");
         const g = groups.get(key) ?? { rows: [] };
         g.rows.push(r);
         groups.set(key, g);
@@ -133,8 +149,15 @@ export function MultiStudioSection() {
           .from("credit_access_upgrades")
           .select("credit_id, amount_zar, paid_where")
           .in("credit_id", creditIds.slice(i, i + 150));
-        for (const u of (up ?? []) as { credit_id: string; amount_zar: number | null; paid_where: string }[]) {
-          upgrades.set(u.credit_id, { amount: Number(u.amount_zar ?? 0) || 0, where: u.paid_where });
+        for (const u of (up ?? []) as {
+          credit_id: string;
+          amount_zar: number | null;
+          paid_where: string;
+        }[]) {
+          upgrades.set(u.credit_id, {
+            amount: Number(u.amount_zar ?? 0) || 0,
+            where: u.paid_where,
+          });
         }
       }
       if (cancelled) return;
@@ -145,15 +168,22 @@ export function MultiStudioSection() {
         const usable = g.rows.some((r) => r.is_unlimited || Number(r.credits_remaining) > 0);
         if (!usable) continue;
         const both = g.rows.some(
-          (r) => r.access_scope === "open_access" || r.upgraded_at || /seeker/i.test(String(r.product_name ?? "")),
+          (r) =>
+            r.access_scope === "open_access" ||
+            r.upgraded_at ||
+            /seeker/i.test(String(r.product_name ?? "")),
         );
-        const prod0 = Array.isArray(g.rows[0].products) ? g.rows[0].products[0] : g.rows[0].products;
+        const prod0 = Array.isArray(g.rows[0].products)
+          ? g.rows[0].products[0]
+          : g.rows[0].products;
         if (!both && prod0?.is_addon) continue;
         const target = both ? out : gp;
         const first = g.rows[0];
         const prod = Array.isArray(first.products) ? first.products[0] : first.products;
         const p = Array.isArray(first.profile) ? first.profile[0] : first.profile;
-        const pack = String(prod?.name ?? first.product_name ?? "—").replace(/ - [^-]+$/, "").trim();
+        const pack = String(prod?.name ?? first.product_name ?? "—")
+          .replace(/ - [^-]+$/, "")
+          .trim();
         const pay = howAndWhere(first.yoco_payment_id ?? null);
         const paidParts = g.rows.map((r) => Number(r.amount_paid_zar ?? 0) || 0);
         const amount = pay.online
@@ -168,7 +198,11 @@ export function MultiStudioSection() {
           creditIds: g.rows.map((r) => String(r.id)),
           profileId: first.profile_id ? String(first.profile_id) : null,
           online: pay.online,
-          passWhere: yid.startsWith("manual_green_point") ? "green_point" : yid.startsWith("manual_studio") ? "studio" : "none",
+          passWhere: yid.startsWith("manual_green_point")
+            ? "green_point"
+            : yid.startsWith("manual_studio")
+              ? "studio"
+              : "none",
           upgradeWhere: up ? (up.where as Where) : null,
           id: String(first.id),
           client: [p?.first_name, p?.last_name].filter(Boolean).join(" ").trim() || "—",
@@ -178,11 +212,20 @@ export function MultiStudioSection() {
           seeker: /seeker/i.test(pack),
           creditsLeft: main.is_unlimited ? "Unlimited" : String(main.credits_remaining ?? 0),
           bought: (pay.online ? first.purchased_at : first.created_at) ?? first.created_at ?? null,
-          expires: g.rows.map((r) => r.expires_at).filter(Boolean).sort().pop() ?? null,
+          expires:
+            g.rows
+              .map((r) => r.expires_at)
+              .filter(Boolean)
+              .sort()
+              .pop() ?? null,
           how: pay.how,
           where: pay.where,
           amount,
-          upgrade: up ? (up.where === "none" ? "Upgrade, no charge" : `${rand(up.amount)} at ${UPGRADE_WHERE[up.where] ?? up.where}`) : "",
+          upgrade: up
+            ? up.where === "none"
+              ? "Upgrade, no charge"
+              : `${rand(up.amount)} at ${UPGRADE_WHERE[up.where] ?? up.where}`
+            : "",
           upgradeAmount: up?.amount ?? 0,
         });
       }
@@ -243,18 +286,27 @@ export function MultiStudioSection() {
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-display text-sm font-bold uppercase tracking-wide" style={{ color: SAGE }}>
+        <h3
+          className="font-display text-sm font-bold uppercase tracking-wide"
+          style={{ color: SAGE }}
+        >
           Longkloof &amp; Green Point members
         </h3>
-        <Button type="button" variant="outline" size="sm" onClick={exportCsv} disabled={!rows || rows.length === 0}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={exportCsv}
+          disabled={!rows || rows.length === 0}
+        >
           <Download className="mr-1.5 h-4 w-4" />
           Export CSV
         </Button>
       </div>
       <p className="mb-3 text-xs text-muted-foreground">
-        Everyone with an active pass for both studios right now, The Seeker included. One line per package, with how,
-        where and how much they paid (an upgrade to both studios bought separately is shown on its own). Guides are left
-        out. Not affected by the period above.
+        Everyone with an active pass for both studios right now, The Seeker included. One line per
+        package, with how, where and how much they paid (an upgrade to both studios bought
+        separately is shown on its own). Guides are left out. Not affected by the period above.
       </p>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -263,7 +315,10 @@ export function MultiStudioSection() {
           value={rows ? counts.clients.toLocaleString() : "…"}
           icon={<MapPin className="h-4 w-4" />}
         />
-        <StatCard label="Of whom on The Seeker" value={rows ? counts.seekers.toLocaleString() : "…"} />
+        <StatCard
+          label="Of whom on The Seeker"
+          value={rows ? counts.seekers.toLocaleString() : "…"}
+        />
       </div>
 
       {error && <p className="mt-3 text-sm text-destructive">Could not load: {error}</p>}
@@ -313,21 +368,33 @@ export function MultiStudioSection() {
                     )}
                   </td>
                   <td className="px-3 py-2 tabular-nums">{r.creditsLeft}</td>
-                  <td className="px-3 py-2 tabular-nums">{r.bought ? formatStudioDateNumeric(r.bought) : ""}</td>
-                  <td className="px-3 py-2 tabular-nums">{r.expires ? formatStudioDateNumeric(r.expires) : ""}</td>
+                  <td className="px-3 py-2 tabular-nums">
+                    {r.bought ? formatStudioDateNumeric(r.bought) : ""}
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">
+                    {r.expires ? formatStudioDateNumeric(r.expires) : ""}
+                  </td>
                   <td className="px-3 py-2 text-xs">{r.how}</td>
                   <td className="px-3 py-2 text-xs">{r.where}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{r.how.startsWith("Comp") ? "—" : r.amount > 0 ? rand(r.amount) : "Not recorded"}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {r.how.startsWith("Comp")
+                      ? "—"
+                      : r.amount > 0
+                        ? rand(r.amount)
+                        : "Not recorded"}
+                  </td>
                   <td className="px-3 py-2 text-xs">{r.upgrade}</td>
                   <td className="px-3 py-2 text-right">
-                    {canChangeReports ? <button
-                      type="button"
-                      onClick={() => setEditing({ row: r, focusUpgrade: false })}
-                      className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-1 text-xs hover:bg-muted"
-                    >
-                      <Pencil className="h-3 w-3" aria-hidden />
-                      Edit
-                    </button> : null}
+                    {canChangeReports ? (
+                      <button
+                        type="button"
+                        onClick={() => setEditing({ row: r, focusUpgrade: false })}
+                        className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-1 text-xs hover:bg-muted"
+                      >
+                        <Pencil className="h-3 w-3" aria-hidden />
+                        Edit
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ))}
@@ -338,14 +405,19 @@ export function MultiStudioSection() {
 
       {gpOnly.length > 0 ? (
         <div className="mt-6">
-          <h4 className="text-sm font-semibold">Paid at De Waterkant, Longkloof only ({gpOnly.length})</h4>
+          <h4 className="text-sm font-semibold">
+            Paid at De Waterkant, Longkloof only ({gpOnly.length})
+          </h4>
           <p className="mb-2 text-xs text-muted-foreground">
-            Passes bought at De Waterkant and loaded here without the upgrade to both studios. If they should have both
-            studios, add the upgrade and they move to the list above.
+            Passes bought at De Waterkant and loaded here without the upgrade to both studios. If
+            they should have both studios, add the upgrade and they move to the list above.
           </p>
           <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card text-sm">
             {gpOnly.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              <li
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+              >
                 <span>
                   <ClientName profileId={r.profileId} className="font-medium">
                     {r.client}
@@ -355,13 +427,15 @@ export function MultiStudioSection() {
                     · {r.pack} · expires {r.expires ? formatStudioDateNumeric(r.expires) : "—"}
                   </span>
                 </span>
-                {canChangeReports ? <button
-                  type="button"
-                  onClick={() => setEditing({ row: r, focusUpgrade: true })}
-                  className="rounded-full border border-[#5f7a52]/40 bg-[#5f7a52]/10 px-3 py-1 text-xs font-semibold text-[#3d4f36] hover:bg-[#5f7a52]/20"
-                >
-                  Add upgrade / edit
-                </button> : null}
+                {canChangeReports ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditing({ row: r, focusUpgrade: true })}
+                    className="rounded-full border border-[#5f7a52]/40 bg-[#5f7a52]/10 px-3 py-1 text-xs font-semibold text-[#3d4f36] hover:bg-[#5f7a52]/20"
+                  >
+                    Add upgrade / edit
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -423,7 +497,9 @@ function PackageEditDialog({
   onSaved: () => void;
 }) {
   const [passWhere, setPassWhere] = useState<Where>(row.passWhere);
-  const [passAmount, setPassAmount] = useState(row.amount > 0 ? String(Math.round(row.amount)) : "");
+  const [passAmount, setPassAmount] = useState(
+    row.amount > 0 ? String(Math.round(row.amount)) : "",
+  );
   const [hasUpgrade, setHasUpgrade] = useState(row.upgradeWhere !== null || focusUpgrade);
   const [upgradeWhere, setUpgradeWhere] = useState<Where>(row.upgradeWhere ?? "studio");
   const [upgradeAmount, setUpgradeAmount] = useState(
@@ -463,7 +539,9 @@ function PackageEditDialog({
           <DialogTitle>
             {row.client} · {row.pack}
           </DialogTitle>
-          <DialogDescription>Fix how this package was paid. Every change is logged.</DialogDescription>
+          <DialogDescription>
+            Fix how this package was paid. Every change is logged.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-5">
           <div className="space-y-2">
@@ -489,7 +567,11 @@ function PackageEditDialog({
 
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-sm font-semibold">
-              <input type="checkbox" checked={hasUpgrade} onChange={(e) => setHasUpgrade(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={hasUpgrade}
+                onChange={(e) => setHasUpgrade(e.target.checked)}
+              />
               Upgrade to both studios (Longkloof &amp; Green Point)
             </label>
             {hasUpgrade ? (
@@ -505,7 +587,9 @@ function PackageEditDialog({
                 ) : null}
               </>
             ) : row.upgradeWhere !== null ? (
-              <p className="text-xs text-amber-800">Saving will remove the upgrade and both-studio access.</p>
+              <p className="text-xs text-amber-800">
+                Saving will remove the upgrade and both-studio access.
+              </p>
             ) : null}
           </div>
 
