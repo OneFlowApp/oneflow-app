@@ -6,6 +6,7 @@ const YOCO_PLACEHOLDER_IDS = new Set([
   "manual_component",
   "manual_green_point",
   "manual_studio",
+  "manual_gift_voucher",
   // Free gifts, not payments: the new-member comp class and the Wellzone comp.
   "welcome_comp",
   "comp_wellzone",

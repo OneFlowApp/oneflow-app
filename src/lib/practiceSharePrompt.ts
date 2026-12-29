@@ -21,7 +21,7 @@ export type PendingPracticeShare = {
 
 export function shareDismissedForSession(bookingId: string): boolean {
   try {
-    const raw = sessionStorage.getItem(SHARE_DISMISS_KEY);
+    const raw = localStorage.getItem(SHARE_DISMISS_KEY);
     if (!raw) return false;
     const ids = JSON.parse(raw) as string[];
     return ids.includes(bookingId);
@@ -32,10 +32,10 @@ export function shareDismissedForSession(bookingId: string): boolean {
 
 export function dismissShareForSession(bookingId: string): void {
   try {
-    const raw = sessionStorage.getItem(SHARE_DISMISS_KEY);
+    const raw = localStorage.getItem(SHARE_DISMISS_KEY);
     const ids: string[] = raw ? (JSON.parse(raw) as string[]) : [];
     if (!ids.includes(bookingId)) ids.push(bookingId);
-    sessionStorage.setItem(SHARE_DISMISS_KEY, JSON.stringify(ids.slice(-30)));
+    localStorage.setItem(SHARE_DISMISS_KEY, JSON.stringify(ids.slice(-30)));
   } catch {
     /* ignore */
   }
@@ -44,10 +44,10 @@ export function dismissShareForSession(bookingId: string): void {
 export function markShareCompletedForSession(bookingId: string): void {
   dismissShareForSession(bookingId);
   try {
-    const raw = sessionStorage.getItem(SHARE_DONE_KEY);
+    const raw = localStorage.getItem(SHARE_DONE_KEY);
     const ids: string[] = raw ? (JSON.parse(raw) as string[]) : [];
     if (!ids.includes(bookingId)) ids.push(bookingId);
-    sessionStorage.setItem(SHARE_DONE_KEY, JSON.stringify(ids.slice(-30)));
+    localStorage.setItem(SHARE_DONE_KEY, JSON.stringify(ids.slice(-30)));
   } catch {
     /* ignore */
   }

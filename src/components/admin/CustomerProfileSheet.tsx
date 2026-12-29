@@ -1253,9 +1253,11 @@ export function CustomerProfileSheet({
                                 ? "Paid at De Waterkant"
                                 : pay === "manual_studio"
                                   ? "Paid at Longkloof desk"
-                                  : pay.length > 24
-                                    ? `${pay.slice(0, 12)}…${pay.slice(-6)}`
-                                    : pay;
+                                  : pay === "manual_gift_voucher"
+                                    ? "Gift voucher"
+                                    : pay.length > 24
+                                      ? `${pay.slice(0, 12)}…${pay.slice(-6)}`
+                                      : pay;
                           const assigned =
                             tx.created_at != null ? formatStudioDateTime(tx.created_at) : "—";
                           return (
