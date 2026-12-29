@@ -1,6 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { isEarlyCancellation } from "@/lib/earlyCancellation";
-import { bookingPaymentLabel, fetchBookingCredits, type BookingCreditInfo } from "@/lib/bookingPaymentLabel";
+import {
+  bookingPaymentLabel,
+  fetchBookingCredits,
+  type BookingCreditInfo,
+} from "@/lib/bookingPaymentLabel";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { STUDIO_ROOMS } from "@/lib/studioRooms";
 import {
@@ -166,10 +170,14 @@ function normalizeBooking(
     memberShort: shortMemberName(fn, ln || ""),
     status,
     classStartsAtIso: cls.starts_at,
-    creditLabel: bookingPaymentLabel(raw.payment_method, raw.credit_id ? creditInfo?.get(raw.credit_id) : null, {
-      unpaid: (raw as { unpaid?: boolean | null }).unpaid,
-      paidWhere: (raw as { paid_where?: string | null }).paid_where,
-    }),
+    creditLabel: bookingPaymentLabel(
+      raw.payment_method,
+      raw.credit_id ? creditInfo?.get(raw.credit_id) : null,
+      {
+        unpaid: (raw as { unpaid?: boolean | null }).unpaid,
+        paidWhere: (raw as { paid_where?: string | null }).paid_where,
+      },
+    ),
     matAddon: Boolean(pid && addonAccess.matProfileIds.has(pid)),
     towelAddon: Boolean(pid && addonAccess.towelProfileIds.has(pid)),
     hasSageCredit: Boolean(pid && addonAccess.cafeProfileIds.has(pid)),
@@ -236,7 +244,9 @@ function BookingsPage() {
   const [viewWeekStart, setViewWeekStart] = useState(() =>
     saved?.day ? startOfCalendarWeekSunday(saved.day) : startOfCalendarWeekSunday(new Date()),
   );
-  const [selectedDay, setSelectedDay] = useState(() => (saved?.day ? startOfDay(saved.day) : startOfDay(new Date())));
+  const [selectedDay, setSelectedDay] = useState(() =>
+    saved?.day ? startOfDay(saved.day) : startOfDay(new Date()),
+  );
   const [weekClasses, setWeekClasses] = useState<WeekClassRow[]>([]);
   const [bookings, setBookings] = useState<AdminBookingRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -246,7 +256,9 @@ function BookingsPage() {
   );
   const [sessionTypeFilter, setSessionTypeFilter] = useState<string>(saved?.type ?? "all");
   const [sessionGuideFilter, setSessionGuideFilter] = useState<string>(saved?.guide ?? "all");
-  const [sessionLocationFilter, setSessionLocationFilter] = useState<string>(saved?.location ?? "all");
+  const [sessionLocationFilter, setSessionLocationFilter] = useState<string>(
+    saved?.location ?? "all",
+  );
 
   // Remember the day and filters, so "Back to day list" returns to the same view.
   useEffect(() => {
@@ -266,7 +278,14 @@ function BookingsPage() {
     } catch {
       /* private mode: nothing to remember */
     }
-  }, [selectedDay, query, bookingsSort, sessionTypeFilter, sessionGuideFilter, sessionLocationFilter]);
+  }, [
+    selectedDay,
+    query,
+    bookingsSort,
+    sessionTypeFilter,
+    sessionGuideFilter,
+    sessionLocationFilter,
+  ]);
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [greenPointOpen, setGreenPointOpen] = useState(false);
 
@@ -353,7 +372,10 @@ function BookingsPage() {
     }
 
     const rawRows = (bookingsData ?? []) as unknown as BookingRowRaw[];
-    const creditInfo = await fetchBookingCredits(supabase, rawRows.map((r) => r.credit_id));
+    const creditInfo = await fetchBookingCredits(
+      supabase,
+      rawRows.map((r) => r.credit_id),
+    );
     const mapped = rawRows
       .map((row) => normalizeBooking(row, addonAccess, creditInfo))
       .filter((r): r is AdminBookingRow => r !== null);
@@ -361,7 +383,9 @@ function BookingsPage() {
     setLoading(false);
 
     // First timers: members with no kept booking before this week; their earliest one this week counts.
-    const kept = mapped.filter((b) => b.profile_id && (b.status === "confirmed" || b.status === "attended"));
+    const kept = mapped.filter(
+      (b) => b.profile_id && (b.status === "confirmed" || b.status === "attended"),
+    );
     const profileIds = [...new Set(kept.map((b) => b.profile_id as string))];
     const { data: earlier } = await selectInChunks<{ profile_id: string }>(profileIds, (chunk) =>
       supabase
@@ -569,43 +593,45 @@ function BookingsPage() {
         }
       />
 
-      <div className="mb-2 flex justify-end">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={isSameDay(selectedDay, today)}
-          onClick={() => {
-            setViewWeekStart(startOfCalendarWeekSunday(today));
-            setSelectedDay(today);
-          }}
-        >
-          Today
-        </Button>
-      </div>
+      {/* Dates stay at the top while scrolling the day's classes. */}
+      <div className="sticky -top-5 z-20 -mx-4 mb-3 border-b border-border/60 bg-background/95 px-4 pb-2 pt-3 backdrop-blur md:-top-8 md:-mx-6 md:px-6">
+        <div className="mb-2 flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isSameDay(selectedDay, today)}
+            onClick={() => {
+              setViewWeekStart(startOfCalendarWeekSunday(today));
+              setSelectedDay(today);
+            }}
+          >
+            Today
+          </Button>
+        </div>
 
-      <WeekDayStrip
-        className="mb-3"
-        days={stripDays.map((d) => ({
-          key: String(d.getTime()),
-          weekdayLetter: weekdayStripLetter(d.getDay()),
-          dayOfMonth: d.getDate(),
-          selected: isSameDay(d, selectedDay),
-          isToday: isSameDay(d, today),
-        }))}
-        onSelect={(key) => {
-          const d = stripDays.find((x) => String(x.getTime()) === key);
-          if (d) setSelectedDay(startOfDay(d));
-        }}
-        onPrevWeek={() => {
-          setViewWeekStart(addDays(viewWeekStart, -7));
-          setSelectedDay((d) => addDays(d, -7));
-        }}
-        onNextWeek={() => {
-          setViewWeekStart(addDays(viewWeekStart, 7));
-          setSelectedDay((d) => addDays(d, 7));
-        }}
-      />
+        <WeekDayStrip
+          days={stripDays.map((d) => ({
+            key: String(d.getTime()),
+            weekdayLetter: weekdayStripLetter(d.getDay()),
+            dayOfMonth: d.getDate(),
+            selected: isSameDay(d, selectedDay),
+            isToday: isSameDay(d, today),
+          }))}
+          onSelect={(key) => {
+            const d = stripDays.find((x) => String(x.getTime()) === key);
+            if (d) setSelectedDay(startOfDay(d));
+          }}
+          onPrevWeek={() => {
+            setViewWeekStart(addDays(viewWeekStart, -7));
+            setSelectedDay((d) => addDays(d, -7));
+          }}
+          onNextWeek={() => {
+            setViewWeekStart(addDays(viewWeekStart, 7));
+            setSelectedDay((d) => addDays(d, 7));
+          }}
+        />
+      </div>
 
       <div className="relative mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative flex-1">
@@ -800,7 +826,12 @@ function BookingsPage() {
                   {isClassEnded(session, nowMs) ? (
                     // Once a class is over, show who actually came, not who booked.
                     <span className="shrink-0 tabular-nums text-xs font-semibold text-[#4a6b3c]">
-                      {(bookingsByClass.get(session.id) ?? []).filter((b) => b.status === "attended").length} checked in
+                      {
+                        (bookingsByClass.get(session.id) ?? []).filter(
+                          (b) => b.status === "attended",
+                        ).length
+                      }{" "}
+                      checked in
                     </span>
                   ) : (
                     <span className="shrink-0 tabular-nums text-xs font-semibold text-muted-foreground">
@@ -815,11 +846,7 @@ function BookingsPage() {
         </ul>
       )}
 
-      <WalkInSheet
-        open={walkInOpen}
-        onOpenChange={setWalkInOpen}
-        onDone={() => void loadWeek()}
-      />
+      <WalkInSheet open={walkInOpen} onOpenChange={setWalkInOpen} onDone={() => void loadWeek()} />
       <GreenPointVisitDialog open={greenPointOpen} onOpenChange={setGreenPointOpen} />
     </div>
   );
