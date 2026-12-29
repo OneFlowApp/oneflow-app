@@ -9,6 +9,7 @@ import { ContinuousFlowReminder } from "@/components/ContinuousFlowReminder";
 import { WelcomeCompReminder } from "@/components/WelcomeCompReminder";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/contexts/auth";
+import { ShareYourWeekCard } from "@/components/ShareYourWeekCard";
 import { movementChallengeTotalDays } from "@/lib/movementChallenge";
 import { CancelBookingButton } from "@/components/CancelBookingButton";
 import { HomeSpotlightSlot } from "@/components/HomeSpotlightSlot";
@@ -205,6 +206,8 @@ function HomePage() {
             >
               Book a Class
             </Link>
+
+            <ShareYourWeekCard />
 
             {showMatTile || showTowelTile || showCafeTile ? (
               <section className="space-y-3">
