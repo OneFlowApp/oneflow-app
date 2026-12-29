@@ -3,7 +3,14 @@ import { ClassRosterSheet } from "@/components/admin/ClassRosterSheet";
 import { ymdInTimeZone } from "@/lib/timezone";
 import { IncompleteGuideDetails } from "@/components/admin/IncompleteGuideDetails";
 import { effectiveRole } from "@/lib/roleAccess";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   Check,
   ChevronLeft,
@@ -98,7 +105,11 @@ type LineItem = {
   rule_rate_zar?: number | null;
   /** Guide's reason when they changed the rate from their set rate. */
   rate_reason?: string | null;
+  /** Added by the guide under Events / Private (not a class on the schedule). */
+  manual?: boolean;
 };
+
+type EventLine = { id: string; date: string; description: string; amount: string };
 
 /** Which rate group a class falls in. */
 function rateGroupFor(classType: string): GuideRateRule["class_group"] {
@@ -509,12 +520,19 @@ function PayoutsPage() {
     return { studio, wellzone };
   }, [guideClasses]);
 
+  // Events / private sessions the guide adds by hand.
+  const [eventLines, setEventLines] = useState<EventLine[]>([]);
   const guideTotal = useMemo(() => {
-    return guideClasses.reduce((sum, it) => {
+    const classes = guideClasses.reduce((sum, it) => {
       const r = Number(rates[it.class_id ?? ""] || 0);
       return sum + (Number.isFinite(r) ? r : 0);
     }, 0);
-  }, [guideClasses, rates]);
+    const events = eventLines.reduce((sum, e) => {
+      const r = Number(e.amount.replace(",", ".") || 0);
+      return sum + (Number.isFinite(r) ? r : 0);
+    }, 0);
+    return classes + events;
+  }, [guideClasses, rates, eventLines]);
 
   /** Email the guide a copy of their invoice, with Longkloof's details as "Billed to". */
   const [sendingCopy, setSendingCopy] = useState(false);
@@ -569,6 +587,34 @@ function PayoutsPage() {
             : { ...base, rate_zar: Number(v || 0), free: false };
         })
         .filter((it) => it.empty_outcome !== "left" && (it.free || it.rate_zar > 0));
+      const filledEvents = eventLines.filter(
+        (e) => e.description.trim() || e.amount.trim() || e.date,
+      );
+      if (
+        filledEvents.some(
+          (e) => !e.date || !e.description.trim() || !(Number(e.amount.replace(",", ".")) > 0),
+        )
+      ) {
+        toast.error("Each event / private session needs a date, what it was and an amount");
+        setSubmitting(false);
+        return;
+      }
+      for (const e of filledEvents) {
+        lineItems.push({
+          class_name: e.description.trim(),
+          class_type: "event_private",
+          starts_at: `${e.date}T12:00:00+02:00`,
+          location: null,
+          participants: 0,
+          capacity: 0,
+          rate_zar: Number(e.amount.replace(",", ".")),
+          free: false,
+          confirmed: true,
+          rule_rate_zar: null,
+          rate_reason: null,
+          manual: true,
+        });
+      }
       if (lineItems.some((it) => it.rate_reason === "")) {
         toast.error("You changed a rate. Please write the reason under that class");
         setSubmitting(false);
@@ -668,6 +714,7 @@ function PayoutsPage() {
       toast.success("Invoice submitted");
       setConfirmSubmitOpen(false);
       setRates({});
+      setEventLines([]);
       await loadInvoices();
       await loadGuideClasses();
     } catch (e: unknown) {
@@ -908,6 +955,9 @@ function PayoutsPage() {
             No classes to invoice for {periodRange.label}. Classes already on an invoice aren&apos;t
             listed again.
           </p>
+          <div className="w-full px-4 text-left">
+            <EventsPrivateSection lines={eventLines} setLines={setEventLines} />
+          </div>
         </div>
       ) : (
         <div className="space-y-6">
@@ -959,6 +1009,7 @@ function PayoutsPage() {
             reasons={rateReasons}
             setReason={(id, v) => setRateReasons((r) => ({ ...r, [id]: v }))}
           />
+          <EventsPrivateSection lines={eventLines} setLines={setEventLines} />
           <div className="rounded-2xl border border-[#c5d4b8]/80 bg-[#f4f7f0]/70 p-5 text-right shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wide text-[#3d4f36]">
               Running total
@@ -1596,6 +1647,81 @@ function ClassRateGroup({
   );
 }
 
+/** Payouts: events and private sessions the guide adds by hand (not on the schedule). */
+function EventsPrivateSection({
+  lines,
+  setLines,
+}: {
+  lines: EventLine[];
+  setLines: Dispatch<SetStateAction<EventLine[]>>;
+}) {
+  const update = (id: string, patch: Partial<EventLine>) =>
+    setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4">
+      <h4 className="font-display text-base font-semibold">Events / Private</h4>
+      <p className="mb-3 text-xs text-muted-foreground">
+        Events, private sessions or anything else you taught that isn&apos;t on the schedule.
+      </p>
+      <ul className="space-y-3">
+        {lines.map((l) => (
+          <li key={l.id} className="grid gap-2 sm:grid-cols-[9rem_1fr_7rem_auto] sm:items-end">
+            <div className="grid gap-1">
+              <Label className="text-xs">Date</Label>
+              <Input
+                type="date"
+                value={l.date}
+                onChange={(e) => update(l.id, { date: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-xs">What it was</Label>
+              <Input
+                value={l.description}
+                onChange={(e) => update(l.id, { description: e.target.value })}
+                placeholder="e.g. Private reformer session, corporate event"
+              />
+            </div>
+            <div className="grid gap-1">
+              <Label className="text-xs">Amount (R)</Label>
+              <Input
+                inputMode="decimal"
+                value={l.amount}
+                onChange={(e) => update(l.id, { amount: e.target.value })}
+                placeholder="e.g. 600"
+                className="text-right"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-destructive"
+              onClick={() => setLines((ls) => ls.filter((x) => x.id !== l.id))}
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="mt-3"
+        onClick={() =>
+          setLines((ls) => [
+            ...ls,
+            { id: crypto.randomUUID(), date: "", description: "", amount: "" },
+          ])
+        }
+      >
+        + Add event / private session
+      </Button>
+    </section>
+  );
+}
+
 /** A typed rate that isn't the guide's set rate for this class (Free doesn't count). */
 function rateDiffersFromRule(
   value: string | undefined,
@@ -1845,9 +1971,11 @@ function InvoiceDetail({
                           </span>
                         ) : null}
                       </td>
-                      <td className="px-3 py-2 text-muted-foreground">{li.class_type}</td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {li.manual ? "Event / private" : li.class_type}
+                      </td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {li.participants}/{li.capacity}
+                        {li.manual ? "—" : `${li.participants}/${li.capacity}`}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
                         {li.rule_rate_zar != null ? formatRand(li.rule_rate_zar) : "—"}
