@@ -8,6 +8,9 @@ import { supabase } from "@/lib/supabase";
 const SHARE_DISMISS_KEY = "oneflow:practice-share-dismissed";
 const SHARE_DONE_KEY = "oneflow:practice-share-done";
 
+/** The pop-up shows on every Nth attended class. */
+const SHARE_EVERY_N_CLASSES = 6;
+
 /** Only prompt for classes that ended within this window. */
 const PROMPT_WINDOW_MS = 48 * 60 * 60 * 1000;
 
@@ -115,6 +118,14 @@ export async function fetchPendingPracticeShare(
   }
 
   if (candidates.length === 0) return null;
+
+  // Pop up on every 6th class only (6th, 12th, 18th…). Sharing is always on Home and My bookings.
+  const { count: attendedCount } = await supabase
+    .from("bookings")
+    .select("id", { count: "exact", head: true })
+    .eq("profile_id", profileId)
+    .eq("status", "attended");
+  if (!attendedCount || attendedCount % SHARE_EVERY_N_CLASSES !== 0) return null;
 
   candidates.sort((a, b) => new Date(b.endsAt).getTime() - new Date(a.endsAt).getTime());
 

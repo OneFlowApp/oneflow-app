@@ -36,6 +36,8 @@ export const Route = createFileRoute("/bookings")({
   validateSearch: (raw: Record<string, unknown>) => ({
     /** When set (e.g. from home “Upcoming”), scroll to this booking. */
     booking: uuidOrUndefined(raw.booking),
+    /** "past" opens the Past tab (e.g. from home "Your classes this week"). */
+    tab: raw.tab === "past" ? ("past" as const) : undefined,
   }),
   component: BookingsPage,
 });
@@ -91,7 +93,7 @@ function BookingsPage() {
   const highlightedRef = useRef<HTMLElement | null>(null);
   const didScrollToBookingRef = useRef(false);
 
-  const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
+  const [tab, setTab] = useState<"upcoming" | "past">(search.tab === "past" ? "past" : "upcoming");
   const [shareComposerOpen, setShareComposerOpen] = useState(false);
   const [shareComposerInput, setShareComposerInput] = useState<ClassPracticeShareInput | null>(
     null,
