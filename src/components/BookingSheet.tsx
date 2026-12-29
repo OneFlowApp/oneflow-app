@@ -233,16 +233,18 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
       return;
     }
 
-    const nowMs = Date.now();
+    // A pass can only be used for classes up to its end date (not just "still valid today").
+    const classStartMs = new Date(session.starts_at).getTime();
+    const cutoffMs = Math.max(Date.now(), Number.isFinite(classStartMs) ? classStartMs : 0);
     const pool = sheetData.credits.filter((c) => {
       if (!isBookableClassCredit(c)) return false;
       if (c.is_unlimited) {
-        if (c.expires_at && new Date(c.expires_at).getTime() < nowMs) return false;
+        if (c.expires_at && new Date(c.expires_at).getTime() < cutoffMs) return false;
         return true;
       }
       const rem = Number(c.credits_remaining);
       if (!Number.isFinite(rem) || rem <= 0) return false;
-      if (c.expires_at && new Date(c.expires_at).getTime() < nowMs) return false;
+      if (c.expires_at && new Date(c.expires_at).getTime() < cutoffMs) return false;
       return true;
     });
 
