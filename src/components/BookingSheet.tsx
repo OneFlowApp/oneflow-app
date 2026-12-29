@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ymdInTimeZone } from "@/lib/timezone";
 import { trackSchedule } from "@/lib/metaPixel";
 import { addClassToCalendar } from "@/lib/addToCalendar";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -233,17 +234,19 @@ export function BookingSheet({ session, open, onOpenChange, onBookingConfirmed }
       return;
     }
 
+    // A pass can only be used for classes up to its end date (by studio day: "until 14 Jan" covers
+    // a class on 14 Jan), not just "still valid today".
     const nowMs = Date.now();
+    const classDay = ymdInTimeZone(session.starts_at, "Africa/Johannesburg");
+    const coversClass = (exp: string | null) =>
+      !exp ||
+      (new Date(exp).getTime() >= nowMs && ymdInTimeZone(exp, "Africa/Johannesburg") >= classDay);
     const pool = sheetData.credits.filter((c) => {
       if (!isBookableClassCredit(c)) return false;
-      if (c.is_unlimited) {
-        if (c.expires_at && new Date(c.expires_at).getTime() < nowMs) return false;
-        return true;
-      }
+      if (c.is_unlimited) return coversClass(c.expires_at);
       const rem = Number(c.credits_remaining);
       if (!Number.isFinite(rem) || rem <= 0) return false;
-      if (c.expires_at && new Date(c.expires_at).getTime() < nowMs) return false;
-      return true;
+      return coversClass(c.expires_at);
     });
 
     const eligible =
