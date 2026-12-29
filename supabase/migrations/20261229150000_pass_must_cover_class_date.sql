@@ -24,7 +24,9 @@ begin
   select uc.expires_at, uc.product_name into v_expires, v_name
     from public.user_credits uc where uc.id = new.credit_id;
   select c.starts_at into v_starts from public.classes c where c.id = new.class_id;
-  if v_expires is not null and v_starts is not null and v_starts > v_expires then
+  -- Compared by studio day: a pass that shows "until 14 Jan" covers classes on 14 Jan.
+  if v_expires is not null and v_starts is not null
+     and (v_starts at time zone 'Africa/Johannesburg')::date > (v_expires at time zone 'Africa/Johannesburg')::date then
     raise exception 'Your % ends on %, so it can''t be used for a class after that date. Please choose another pass or buy a new one.',
       coalesce(v_name, 'pass'),
       to_char(v_expires at time zone 'Africa/Johannesburg', 'FMDD Mon YYYY');
@@ -51,5 +53,5 @@ join public.profiles p on p.id = b.profile_id
 where b.status::text = 'confirmed'
   and c.starts_at > now()
   and uc.expires_at is not null
-  and c.starts_at > uc.expires_at
+  and (c.starts_at at time zone 'Africa/Johannesburg')::date > (uc.expires_at at time zone 'Africa/Johannesburg')::date
 order by c.starts_at;
