@@ -1980,6 +1980,9 @@ function InvoiceDetail({
                       <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
                         {li.rule_rate_zar != null ? formatRand(li.rule_rate_zar) : "—"}
                       </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                        {li.rule_rate_zar != null ? formatRand(li.rule_rate_zar) : "—"}
+                      </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {editIdx === idx ? (
                           <span className="inline-flex items-center gap-1">
