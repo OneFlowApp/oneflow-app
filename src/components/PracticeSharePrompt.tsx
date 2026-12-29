@@ -60,6 +60,8 @@ export function PracticeSharePrompt() {
 
     setPending(next);
     if (!composerOpenRef.current) {
+      // Ask once per class: once shown, it won't come back on the next app open.
+      dismissShareForSession(next.bookingId);
       setDialogOpen(true);
     }
   }, [user?.id, profile, memberPromptsEnabled]);
