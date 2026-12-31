@@ -159,6 +159,8 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
             .from("user_credits")
             .select("profile_id, credits_remaining, is_unlimited, expires_at")
             .is("refunded_at", null)
+            // An unused free first class isn't "a pass": they stay Never started until they come.
+            .or("yoco_payment_id.is.null,yoco_payment_id.neq.welcome_comp")
             .order("id")
             .range(a, b),
         ),
@@ -179,6 +181,8 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
             .from("user_credits")
             .select("profile_id, products ( price_zar )")
             .is("refunded_at", null)
+            // An unused free first class isn't "a pass": they stay Never started until they come.
+            .or("yoco_payment_id.is.null,yoco_payment_id.neq.welcome_comp")
             .order("id")
             .range(a, b),
         ),
