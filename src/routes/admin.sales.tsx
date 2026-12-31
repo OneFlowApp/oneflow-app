@@ -348,6 +348,9 @@ function SalesTargetPage() {
             <h2 className="mb-2 flex items-center gap-2 font-display text-base font-semibold">
               <Users className="h-4 w-4" aria-hidden /> Who to contact
             </h2>
+            <p className="-mt-1 mb-2 text-xs text-muted-foreground">
+              Sales to get from each group, and who&apos;s contacting them.
+            </p>
             {state.groups.length === 0 ? (
               <p className="text-sm text-muted-foreground">No groups set for this month.</p>
             ) : (

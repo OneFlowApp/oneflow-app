@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/auth";
+import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
 import { todayDateKey } from "@/lib/timezone";
@@ -201,6 +202,12 @@ function SetTargetsPage() {
     [lines, products],
   );
 
+  const packageTarget = useMemo(
+    () => lines.filter((l) => l.line_kind === "package").reduce((sum, l) => sum + l.target, 0),
+    [lines],
+  );
+  const groupsTotal = useMemo(() => groups.reduce((sum, g) => sum + g.target, 0), [groups]);
+
   const monthOptions = useMemo(() => {
     const set = new Set<string>([
       ...knownMonths,
@@ -376,7 +383,13 @@ function SetTargetsPage() {
 
           {/* 3. How we get there */}
           <section className="mb-4 rounded-2xl border border-border bg-card p-4">
-            <h2 className="mb-2 font-display text-base font-semibold">How we get there</h2>
+            <h2 className="font-display text-base font-semibold">
+              Where the {packageTarget} sales come from
+            </h2>
+            <p className="mb-2 text-xs text-muted-foreground">
+              How many of this month&apos;s package sales should come from each group, and who
+              contacts them.
+            </p>
             <ul className="divide-y divide-border">
               {groups.map((g, i) => (
                 <li
@@ -427,6 +440,14 @@ function SetTargetsPage() {
                 </li>
               ))}
             </ul>
+            <p
+              className={cn(
+                "mt-2 border-t border-border pt-2 text-right text-sm font-semibold",
+                groupsTotal === packageTarget ? "text-[#3d4f36]" : "text-orange-700",
+              )}
+            >
+              Adds up to {groupsTotal} of {packageTarget} packages
+            </p>
           </section>
 
           {/* 4. Publish */}
