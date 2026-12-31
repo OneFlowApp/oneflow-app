@@ -44,6 +44,37 @@ type BookingRow = {
   id: string;
   class_id: string;
   status: string;
+  credit_id: string | null;
+  payment_method: string | null;
+};
+
+type CreditRow = {
+  id: string;
+  credits_total: number | null;
+  is_unlimited: boolean | null;
+  amount_paid_zar: number | null;
+  yoco_payment_id: string | null;
+  category: string | null;
+  products:
+    | { price_zar: number | null; credit_count: number | null }
+    | { price_zar: number | null; credit_count: number | null }[]
+    | null;
+};
+
+/** How the spot was paid for. */
+type PayKind = "package" | "drop_in" | "comp" | "other";
+
+type TypeMix = {
+  name: string;
+  occupancy: number;
+  sessions: number;
+  booked: number;
+  packagePct: number;
+  dropInPct: number;
+  compPct: number;
+  otherPct: number;
+  /** Average value of a paid spot (packages + drop-ins with a known price), in rand. */
+  avgRate: number | null;
 };
 
 type SectionState = {
@@ -52,7 +83,7 @@ type SectionState = {
   avgOccupancyPct: number | null;
   busiestDay: string | null;
   noShowPct: number | null;
-  byClassType: { name: string; occupancy: number; sessions: number }[];
+  byClassType: TypeMix[];
   byWeekday: { name: string; occupancy: number; attended: number }[];
   heatmap: number[][]; // [weekday 0..6][hourIdx 0..HEATMAP_HOURS.length]
   heatmapMax: number;
@@ -102,6 +133,49 @@ function jhbWeekdayHour(iso: string): { weekday: number; hour: number } {
   return { weekday, hour };
 }
 
+async function fetchCredits(ids: string[]): Promise<Map<string, CreditRow>> {
+  const map = new Map<string, CreditRow>();
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += 150) {
+    const { data } = await supabase
+      .from("user_credits")
+      .select(
+        "id, credits_total, is_unlimited, amount_paid_zar, yoco_payment_id, category, products ( price_zar, credit_count )",
+      )
+      .in("id", unique.slice(i, i + 150));
+    for (const r of (data ?? []) as CreditRow[]) map.set(r.id, r);
+  }
+  return map;
+}
+
+const COMP_PAYMENT_IDS = new Set(["welcome_comp", "comp_wellzone", "manual_assignment"]);
+
+/** Package, drop-in or complimentary, and what one class on it was worth. */
+function payKindAndValue(
+  b: BookingRow,
+  credit: CreditRow | undefined,
+): { kind: PayKind; value: number | null } {
+  const m = String(b.payment_method ?? "").toLowerCase();
+  if (m === "free") return { kind: "comp", value: null };
+  if (!credit) return { kind: m === "flow_points" ? "comp" : "other", value: null };
+  const cat = String(credit.category ?? "").toLowerCase();
+  const product = Array.isArray(credit.products) ? credit.products[0] : credit.products;
+  const paid = Number(credit.amount_paid_zar ?? 0) || Number(product?.price_zar ?? 0) || 0;
+  if (
+    COMP_PAYMENT_IDS.has(String(credit.yoco_payment_id ?? "")) ||
+    cat === "complimentary" ||
+    cat === "staff" ||
+    paid <= 0
+  ) {
+    return { kind: "comp", value: null };
+  }
+  const total = Number(credit.credits_total ?? product?.credit_count ?? 0) || 0;
+  if (!credit.is_unlimited && total === 1) return { kind: "drop_in", value: paid };
+  // Unlimited passes have no fixed number of classes, so they don't count towards the average rate.
+  if (credit.is_unlimited || total <= 0) return { kind: "package", value: null };
+  return { kind: "package", value: paid / total };
+}
+
 async function fetchAttendanceBookings(classIds: string[]): Promise<BookingRow[]> {
   if (classIds.length === 0) return [];
   const chunk = 150;
@@ -111,7 +185,7 @@ async function fetchAttendanceBookings(classIds: string[]): Promise<BookingRow[]
     const { data, error } = await fetchAllRows<BookingRow>((a, b) =>
       supabase
         .from("bookings")
-        .select("id, class_id, status")
+        .select("id, class_id, status, credit_id, payment_method")
         .in("class_id", slice)
         .in("status", ["confirmed", "attended"])
         .order("id")
@@ -130,8 +204,12 @@ function sageScale(value: number, max: number): string {
   if (max <= 0 || value <= 0) return "#f4f7f0";
   const t = Math.min(1, value / max);
   // light -> sage gradient
-  const fromR = 244, fromG = 247, fromB = 240;
-  const toR = 0x7d, toG = 0x92, toB = 0x68; // SAGE_DARK
+  const fromR = 244,
+    fromG = 247,
+    fromB = 240;
+  const toR = 0x7d,
+    toG = 0x92,
+    toB = 0x68; // SAGE_DARK
   const r = Math.round(fromR + (toR - fromR) * t);
   const g = Math.round(fromG + (toG - fromG) * t);
   const b = Math.round(fromB + (toB - fromB) * t);
@@ -171,13 +249,21 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
 
       if (classesRes.error) {
         console.error("attendance classes", classesRes.error);
-        setState((s) => ({ ...s, loading: false, errorMsg: (classesRes.error as { message?: string }).message ?? "Could not load" }));
+        setState((s) => ({
+          ...s,
+          loading: false,
+          errorMsg: (classesRes.error as { message?: string }).message ?? "Could not load",
+        }));
         return;
       }
 
       const classes = (classesRes.data ?? []) as unknown as ClassRow[];
       const classIds = classes.map((c) => c.id);
       const bookings = await fetchAttendanceBookings(classIds);
+      if (cancelled) return;
+      const credits = await fetchCredits(
+        bookings.map((b) => b.credit_id).filter((x): x is string => Boolean(x)),
+      );
       if (cancelled) return;
 
       // Per-class counts: total booked (confirmed + attended) and attended only.
@@ -215,9 +301,8 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
         pastBooked += bookedPerClass.get(c.id) ?? 0;
         pastAttended += attendedPerClass.get(c.id) ?? 0;
       }
-      const noShowPct = pastBooked > 0
-        ? Math.round(((pastBooked - pastAttended) / pastBooked) * 100)
-        : null;
+      const noShowPct =
+        pastBooked > 0 ? Math.round(((pastBooked - pastAttended) / pastBooked) * 100) : null;
 
       // By class type: weighted occupancy.
       const typeCapSum = new Map<string, number>();
@@ -231,11 +316,61 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
         typeBookedSum.set(t, (typeBookedSum.get(t) ?? 0) + (bookedPerClass.get(c.id) ?? 0));
         typeSessions.set(t, (typeSessions.get(t) ?? 0) + 1);
       }
-      const byClassType = [...typeCapSum.entries()]
+      // Payment mix per class type: packages / drop-ins / complimentary, and average rate per class.
+      const classTypeById = new Map(classes.map((c) => [c.id, displayClassType(c.class_type)]));
+      const mix = new Map<
+        string,
+        {
+          n: number;
+          package: number;
+          drop_in: number;
+          comp: number;
+          other: number;
+          valueSum: number;
+          valueN: number;
+        }
+      >();
+      for (const b of bookings) {
+        const t = classTypeById.get(b.class_id);
+        if (!t) continue;
+        const m = mix.get(t) ?? {
+          n: 0,
+          package: 0,
+          drop_in: 0,
+          comp: 0,
+          other: 0,
+          valueSum: 0,
+          valueN: 0,
+        };
+        const { kind, value } = payKindAndValue(
+          b,
+          b.credit_id ? credits.get(b.credit_id) : undefined,
+        );
+        m.n += 1;
+        m[kind] += 1;
+        if (value != null && value > 0) {
+          m.valueSum += value;
+          m.valueN += 1;
+        }
+        mix.set(t, m);
+      }
+      const pct = (x: number, n: number) => (n > 0 ? Math.round((x / n) * 100) : 0);
+      const byClassType: TypeMix[] = [...typeCapSum.entries()]
         .map(([name, capSum]) => {
           const booked = typeBookedSum.get(name) ?? 0;
           const occupancy = capSum > 0 ? Math.round((booked / capSum) * 100) : 0;
-          return { name, occupancy, sessions: typeSessions.get(name) ?? 0 };
+          const m = mix.get(name);
+          return {
+            name,
+            occupancy,
+            sessions: typeSessions.get(name) ?? 0,
+            booked,
+            packagePct: pct(m?.package ?? 0, m?.n ?? 0),
+            dropInPct: pct(m?.drop_in ?? 0, m?.n ?? 0),
+            compPct: pct(m?.comp ?? 0, m?.n ?? 0),
+            otherPct: pct(m?.other ?? 0, m?.n ?? 0),
+            avgRate: m && m.valueN > 0 ? Math.round(m.valueSum / m.valueN) : null,
+          };
         })
         .sort((a, b) => b.occupancy - a.occupancy);
 
@@ -348,14 +483,13 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
       c.attended,
       c.capacity,
     ]);
-    downloadReportCsv(
-      `top-classes-${new Date().toISOString().slice(0, 10)}.csv`,
-      [header, ...body],
-    );
+    downloadReportCsv(`top-classes-${new Date().toISOString().slice(0, 10)}.csv`, [
+      header,
+      ...body,
+    ]);
   };
 
-  const occupancyColor = (pct: number) =>
-    pct >= 100 ? RED : pct >= 80 ? AMBER : SAGE;
+  const occupancyColor = (pct: number) => (pct >= 100 ? RED : pct >= 80 ? AMBER : SAGE);
 
   return (
     <section>
@@ -374,9 +508,7 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {state.loading ? (
-          Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-24 rounded-2xl" />
-          ))
+          Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-2xl" />)
         ) : (
           <>
             <StatCard
@@ -405,7 +537,8 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
 
       <p className="mt-3 text-xs text-muted-foreground">
         Occupancy uses a live count of confirmed + attended bookings vs capacity, not the cached
-        classes.booked_count. No-show rate is computed only over classes whose start time has passed.
+        classes.booked_count. No-show rate is computed only over classes whose start time has
+        passed.
       </p>
 
       {/* Charts row: occupancy by class type + by weekday */}
@@ -423,7 +556,9 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
           {state.loading ? (
             <Skeleton className="h-[240px] w-full rounded-xl" />
           ) : state.byClassType.length === 0 ? (
-            <p className="py-12 text-center text-sm text-muted-foreground">No data in this period.</p>
+            <p className="py-12 text-center text-sm text-muted-foreground">
+              No data in this period.
+            </p>
           ) : (
             <div className="h-[240px] w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
@@ -447,8 +582,21 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
                     domain={[0, 100]}
                   />
                   <Tooltip
-                    formatter={(value: number) => [`${value}%`, "Occupancy"]}
-                    contentStyle={{ borderRadius: 12, borderColor: SAGE_LIGHT }}
+                    content={({ active, payload }) => {
+                      const d = active ? (payload?.[0]?.payload as TypeMix | undefined) : undefined;
+                      if (!d) return null;
+                      return (
+                        <div className="rounded-xl border border-[#c5d4b8] bg-white px-3 py-2 text-xs shadow-sm">
+                          <p className="font-semibold">{d.name}</p>
+                          <p>Occupancy: {d.occupancy}%</p>
+                          <p>
+                            Packages: {d.packagePct}% · Drop-in: {d.dropInPct}%
+                          </p>
+                          <p>Complimentary: {d.compPct}%</p>
+                          <p>Avg rate per class: {d.avgRate != null ? `R${d.avgRate}` : "—"}</p>
+                        </div>
+                      );
+                    }}
                   />
                   <Bar dataKey="occupancy" radius={[6, 6, 0, 0]}>
                     {state.byClassType.map((d, i) => (
@@ -459,6 +607,41 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
               </ResponsiveContainer>
             </div>
           )}
+          {!state.loading && state.byClassType.length > 0 ? (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[520px] text-xs">
+                <thead className="text-left text-[10px] uppercase tracking-wider text-muted-foreground">
+                  <tr>
+                    <th className="px-2 py-1.5 font-medium">Class type</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Full</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Packages</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Drop-in</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Comp</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Avg rate / class</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.byClassType.map((d) => (
+                    <tr key={d.name} className="border-t border-[#c5d4b8]/40">
+                      <td className="px-2 py-1.5 font-medium">{d.name}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{d.occupancy}%</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{d.packagePct}%</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{d.dropInPct}%</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{d.compPct}%</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">
+                        {d.avgRate != null ? `R${d.avgRate}` : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-1.5 text-[10px] text-muted-foreground">
+                Share of booked spots by how they were paid. Avg rate = what one class was worth
+                (pack price ÷ classes in the pack, or the drop-in price); unlimited passes
+                aren&apos;t in the average.
+              </p>
+            </div>
+          ) : null}
         </div>
 
         <div
@@ -476,10 +659,7 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
           ) : (
             <div className="h-[240px] w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={state.byWeekday}
-                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-                >
+                <BarChart data={state.byWeekday} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={SAGE_LIGHT} vertical={false} />
                   <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#3d4f36" }} />
                   <YAxis
@@ -491,10 +671,7 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
                   <Tooltip
                     formatter={(value: number, _name, ctx) => {
                       const row = ctx?.payload as { attended?: number } | undefined;
-                      return [
-                        `${value}% · ${row?.attended ?? 0} attended`,
-                        "Occupancy",
-                      ];
+                      return [`${value}% · ${row?.attended ?? 0} attended`, "Occupancy"];
                     }}
                     contentStyle={{ borderRadius: 12, borderColor: SAGE_LIGHT }}
                   />
@@ -605,7 +782,9 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
             ))}
           </div>
         ) : state.topClasses.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">No attendance in this period.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            No attendance in this period.
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
