@@ -38,10 +38,12 @@ import { Route as AuthResetPasswordRouteImport } from './routes/auth.reset-passw
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as AdminWaiversRouteImport } from './routes/admin.waivers'
 import { Route as AdminTransactionsRouteImport } from './routes/admin.transactions'
+import { Route as AdminTargetsRouteImport } from './routes/admin.targets'
 import { Route as AdminStaffRouteImport } from './routes/admin.staff'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminSchedulingRouteImport } from './routes/admin.scheduling'
 import { Route as AdminScheduleRouteImport } from './routes/admin.schedule'
+import { Route as AdminSalesRouteImport } from './routes/admin.sales'
 import { Route as AdminReviewsRouteImport } from './routes/admin.reviews'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
 import { Route as AdminPromotionsRouteImport } from './routes/admin.promotions'
@@ -207,6 +209,11 @@ const AdminTransactionsRoute = AdminTransactionsRouteImport.update({
   path: '/transactions',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminTargetsRoute = AdminTargetsRouteImport.update({
+  id: '/targets',
+  path: '/targets',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminStaffRoute = AdminStaffRouteImport.update({
   id: '/staff',
   path: '/staff',
@@ -225,6 +232,11 @@ const AdminSchedulingRoute = AdminSchedulingRouteImport.update({
 const AdminScheduleRoute = AdminScheduleRouteImport.update({
   id: '/schedule',
   path: '/schedule',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSalesRoute = AdminSalesRouteImport.update({
+  id: '/sales',
+  path: '/sales',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminReviewsRoute = AdminReviewsRouteImport.update({
@@ -359,10 +371,12 @@ export interface FileRoutesByFullPath {
   '/admin/promotions': typeof AdminPromotionsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/reviews': typeof AdminReviewsRoute
+  '/admin/sales': typeof AdminSalesRoute
   '/admin/schedule': typeof AdminScheduleRoute
   '/admin/scheduling': typeof AdminSchedulingRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/staff': typeof AdminStaffRoute
+  '/admin/targets': typeof AdminTargetsRoute
   '/admin/transactions': typeof AdminTransactionsRoute
   '/admin/waivers': typeof AdminWaiversRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -411,10 +425,12 @@ export interface FileRoutesByTo {
   '/admin/promotions': typeof AdminPromotionsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/reviews': typeof AdminReviewsRoute
+  '/admin/sales': typeof AdminSalesRoute
   '/admin/schedule': typeof AdminScheduleRoute
   '/admin/scheduling': typeof AdminSchedulingRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/staff': typeof AdminStaffRoute
+  '/admin/targets': typeof AdminTargetsRoute
   '/admin/transactions': typeof AdminTransactionsRoute
   '/admin/waivers': typeof AdminWaiversRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -466,10 +482,12 @@ export interface FileRoutesById {
   '/admin/promotions': typeof AdminPromotionsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/reviews': typeof AdminReviewsRoute
+  '/admin/sales': typeof AdminSalesRoute
   '/admin/schedule': typeof AdminScheduleRoute
   '/admin/scheduling': typeof AdminSchedulingRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/staff': typeof AdminStaffRoute
+  '/admin/targets': typeof AdminTargetsRoute
   '/admin/transactions': typeof AdminTransactionsRoute
   '/admin/waivers': typeof AdminWaiversRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -522,10 +540,12 @@ export interface FileRouteTypes {
     | '/admin/promotions'
     | '/admin/reports'
     | '/admin/reviews'
+    | '/admin/sales'
     | '/admin/schedule'
     | '/admin/scheduling'
     | '/admin/settings'
     | '/admin/staff'
+    | '/admin/targets'
     | '/admin/transactions'
     | '/admin/waivers'
     | '/auth/callback'
@@ -574,10 +594,12 @@ export interface FileRouteTypes {
     | '/admin/promotions'
     | '/admin/reports'
     | '/admin/reviews'
+    | '/admin/sales'
     | '/admin/schedule'
     | '/admin/scheduling'
     | '/admin/settings'
     | '/admin/staff'
+    | '/admin/targets'
     | '/admin/transactions'
     | '/admin/waivers'
     | '/auth/callback'
@@ -628,10 +650,12 @@ export interface FileRouteTypes {
     | '/admin/promotions'
     | '/admin/reports'
     | '/admin/reviews'
+    | '/admin/sales'
     | '/admin/schedule'
     | '/admin/scheduling'
     | '/admin/settings'
     | '/admin/staff'
+    | '/admin/targets'
     | '/admin/transactions'
     | '/admin/waivers'
     | '/auth/callback'
@@ -879,6 +903,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminTransactionsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/targets': {
+      id: '/admin/targets'
+      path: '/targets'
+      fullPath: '/admin/targets'
+      preLoaderRoute: typeof AdminTargetsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/staff': {
       id: '/admin/staff'
       path: '/staff'
@@ -905,6 +936,13 @@ declare module '@tanstack/react-router' {
       path: '/schedule'
       fullPath: '/admin/schedule'
       preLoaderRoute: typeof AdminScheduleRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/sales': {
+      id: '/admin/sales'
+      path: '/sales'
+      fullPath: '/admin/sales'
+      preLoaderRoute: typeof AdminSalesRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/reviews': {
@@ -1086,10 +1124,12 @@ interface AdminRouteChildren {
   AdminPromotionsRoute: typeof AdminPromotionsRoute
   AdminReportsRoute: typeof AdminReportsRoute
   AdminReviewsRoute: typeof AdminReviewsRoute
+  AdminSalesRoute: typeof AdminSalesRoute
   AdminScheduleRoute: typeof AdminScheduleRoute
   AdminSchedulingRoute: typeof AdminSchedulingRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminStaffRoute: typeof AdminStaffRoute
+  AdminTargetsRoute: typeof AdminTargetsRoute
   AdminTransactionsRoute: typeof AdminTransactionsRoute
   AdminWaiversRoute: typeof AdminWaiversRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -1112,10 +1152,12 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminPromotionsRoute: AdminPromotionsRoute,
   AdminReportsRoute: AdminReportsRoute,
   AdminReviewsRoute: AdminReviewsRoute,
+  AdminSalesRoute: AdminSalesRoute,
   AdminScheduleRoute: AdminScheduleRoute,
   AdminSchedulingRoute: AdminSchedulingRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminStaffRoute: AdminStaffRoute,
+  AdminTargetsRoute: AdminTargetsRoute,
   AdminTransactionsRoute: AdminTransactionsRoute,
   AdminWaiversRoute: AdminWaiversRoute,
   AdminIndexRoute: AdminIndexRoute,
