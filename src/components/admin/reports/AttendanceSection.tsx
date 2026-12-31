@@ -656,27 +656,29 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
             </div>
           )}
           {!state.loading && state.byClassType.length > 0 ? (
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[520px] text-xs">
+            <div className="mt-3">
+              <table className="w-full table-fixed text-[11px]">
                 <thead className="text-left text-[10px] uppercase tracking-wider text-muted-foreground">
                   <tr>
-                    <th className="px-2 py-1.5 font-medium">Class type</th>
-                    <th className="px-2 py-1.5 text-right font-medium">Full</th>
-                    <th className="px-2 py-1.5 text-right font-medium">Packages</th>
-                    <th className="px-2 py-1.5 text-right font-medium">Drop-in</th>
-                    <th className="px-2 py-1.5 text-right font-medium">Comp</th>
-                    <th className="px-2 py-1.5 text-right font-medium">Avg rate / class</th>
+                    <th className="w-[34%] px-1 py-1.5 font-medium">Class type</th>
+                    <th className="px-1 py-1.5 text-right font-medium">Full</th>
+                    <th className="px-1 py-1.5 text-right font-medium">Packs</th>
+                    <th className="px-1 py-1.5 text-right font-medium">Drop-in</th>
+                    <th className="px-1 py-1.5 text-right font-medium">Comp</th>
+                    <th className="px-1 py-1.5 text-right font-medium">Avg / class</th>
                   </tr>
                 </thead>
                 <tbody>
                   {state.byClassType.map((d) => (
                     <tr key={d.name} className="border-t border-[#c5d4b8]/40">
-                      <td className="px-2 py-1.5 font-medium">{d.name}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{d.occupancy}%</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{d.packagePct}%</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{d.dropInPct}%</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{d.compPct}%</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">
+                      <td className="truncate px-1 py-1.5 font-medium" title={d.name}>
+                        {d.name}
+                      </td>
+                      <td className="px-1 py-1.5 text-right tabular-nums">{d.occupancy}%</td>
+                      <td className="px-1 py-1.5 text-right tabular-nums">{d.packagePct}%</td>
+                      <td className="px-1 py-1.5 text-right tabular-nums">{d.dropInPct}%</td>
+                      <td className="px-1 py-1.5 text-right tabular-nums">{d.compPct}%</td>
+                      <td className="px-1 py-1.5 text-right tabular-nums">
                         {d.avgRate != null ? `R${d.avgRate}` : "—"}
                       </td>
                     </tr>
