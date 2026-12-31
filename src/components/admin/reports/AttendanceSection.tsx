@@ -150,10 +150,47 @@ async function fetchCredits(ids: string[]): Promise<Map<string, CreditRow>> {
 
 const COMP_PAYMENT_IDS = new Set(["welcome_comp", "comp_wellzone", "manual_assignment"]);
 
-/** Package, drop-in or complimentary, and what one class on it was worth. */
+/** How many classes have been booked on each unlimited pass (any class type, so far). */
+async function fetchUsesPerCredit(creditIds: string[]): Promise<Map<string, number>> {
+  const uses = new Map<string, number>();
+  for (let i = 0; i < creditIds.length; i += 100) {
+    const { data } = await fetchAllRows<{ credit_id: string }>((a, b) =>
+      supabase
+        .from("bookings")
+        .select("credit_id")
+        .in("credit_id", creditIds.slice(i, i + 100))
+        .in("status", ["confirmed", "attended"])
+        .order("id")
+        .range(a, b),
+    );
+    for (const r of (data ?? []) as { credit_id: string }[]) {
+      uses.set(r.credit_id, (uses.get(r.credit_id) ?? 0) + 1);
+    }
+  }
+  return uses;
+}
+
+function isUnlimitedCredit(c: CreditRow): boolean {
+  const product = Array.isArray(c.products) ? c.products[0] : c.products;
+  return (
+    Boolean(c.is_unlimited) ||
+    Number(c.credits_total ?? 0) >= 999 ||
+    Number(product?.credit_count ?? 0) >= 999
+  );
+}
+
+/**
+ * Package, drop-in or complimentary, and what one class on it was worth:
+ * 1. Packs: price ÷ classes in the whole pack. Bundles split into parts (e.g. Pilates Reformer
+ *    Kloof 8 = 4 Reformer + 4 Mat, The Seeker) carry the full price on each part, so divide by the
+ *    product's total classes, not the part's.
+ * 2. Unlimited passes: price ÷ classes booked on that pass so far (any class type).
+ * 3. Drop-ins: the price paid.
+ */
 function payKindAndValue(
   b: BookingRow,
   credit: CreditRow | undefined,
+  usesPerCredit: Map<string, number>,
 ): { kind: PayKind; value: number | null } {
   const m = String(b.payment_method ?? "").toLowerCase();
   if (m === "free") return { kind: "comp", value: null };
@@ -169,10 +206,16 @@ function payKindAndValue(
   ) {
     return { kind: "comp", value: null };
   }
-  const total = Number(credit.credits_total ?? product?.credit_count ?? 0) || 0;
-  if (!credit.is_unlimited && total === 1) return { kind: "drop_in", value: paid };
-  // Unlimited passes have no fixed number of classes, so they don't count towards the average rate.
-  if (credit.is_unlimited || total <= 0) return { kind: "package", value: null };
+  if (isUnlimitedCredit(credit)) {
+    const used = usesPerCredit.get(credit.id) ?? 0;
+    return { kind: "package", value: used > 0 ? paid / used : null };
+  }
+  const total = Math.max(
+    Number(credit.credits_total ?? 0) || 0,
+    Number(product?.credit_count ?? 0) || 0,
+  );
+  if (total === 1) return { kind: "drop_in", value: paid };
+  if (total <= 0) return { kind: "package", value: null };
   return { kind: "package", value: paid / total };
 }
 
@@ -265,6 +308,10 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
         bookings.map((b) => b.credit_id).filter((x): x is string => Boolean(x)),
       );
       if (cancelled) return;
+      const usesPerCredit = await fetchUsesPerCredit(
+        [...credits.values()].filter(isUnlimitedCredit).map((c) => c.id),
+      );
+      if (cancelled) return;
 
       // Per-class counts: total booked (confirmed + attended) and attended only.
       const bookedPerClass = new Map<string, number>();
@@ -345,6 +392,7 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
         const { kind, value } = payKindAndValue(
           b,
           b.credit_id ? credits.get(b.credit_id) : undefined,
+          usesPerCredit,
         );
         m.n += 1;
         m[kind] += 1;
@@ -636,9 +684,10 @@ export function AttendanceSection({ bounds }: { bounds: PeriodBounds }) {
                 </tbody>
               </table>
               <p className="mt-1.5 text-[10px] text-muted-foreground">
-                Share of booked spots by how they were paid. Avg rate = what one class was worth
-                (pack price ÷ classes in the pack, or the drop-in price); unlimited passes
-                aren&apos;t in the average.
+                Share of booked spots by how they were paid. Avg rate = what one paid class was
+                worth: drop-in price; pack price ÷ all classes in the pack (bundles like Pilates
+                Reformer Kloof 8 counted as one pack); unlimited pass price ÷ classes booked on it
+                so far. Comps and staff aren&apos;t in the average.
               </p>
             </div>
           ) : null}
