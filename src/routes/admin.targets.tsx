@@ -41,6 +41,28 @@ type Staff = { id: string; name: string };
 const STAFF_ROLES = ["director", "management", "marketing", "front_desk", "boh"];
 const NO_OWNER = "__none__";
 
+const GROUP_SIZE_LABEL: Record<string, string> = {
+  drop_in_clients: "Bought a drop in in the last 60 days, no package now",
+  never_came: "Signed up, never booked, now",
+  stopped_coming: "No visit in 30+ days and no pass, now",
+  new_signups: "Signed up last month",
+  members_friends: "Invited by a member last month, no package now",
+};
+
+function shortMonth(monthKey: string) {
+  const [y, m] = monthKey.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(
+    new Date(Date.UTC(y, m - 1, 1)),
+  );
+}
+
+/** "+38%" / "−10%" / "new" compared with last month's sales. */
+function changeLabel(target: number, lastMonth: number) {
+  if (lastMonth <= 0) return target > 0 ? "new" : "—";
+  const pct = Math.round(((target - lastMonth) / lastMonth) * 100);
+  return pct === 0 ? "same" : `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`;
+}
+
 function formatRand(n: number) {
   return `R${Math.round(n).toLocaleString("en-ZA").replace(/,/g, " ")}`;
 }
@@ -62,7 +84,9 @@ function SetTargetsPage() {
   const [groups, setGroups] = useState<TargetGroup[]>([]);
   const [products, setProducts] = useState<Map<string, Product>>(new Map());
   const [staff, setStaff] = useState<Staff[]>([]);
-  const [lastMonthSold, setLastMonthSold] = useState<Map<string, number>>(new Map());
+  // Sold in each of the last three months (oldest first), for the data columns.
+  const [history, setHistory] = useState<{ month: string; sold: Map<string, number> }[]>([]);
+  const [groupSizes, setGroupSizes] = useState<Record<string, number> | null>(null);
   const [dirty, setDirty] = useState(false);
 
   // Months already in the database, so the picker can offer them.
@@ -81,7 +105,8 @@ function SetTargetsPage() {
     void supabase
       .from("profiles")
       .select("id, first_name, last_name")
-      .in("role", STAFF_ROLES)
+      // Main role or an extra role (e.g. a guide who is also a manager).
+      .or(`role.in.(${STAFF_ROLES.join(",")}),secondary_roles.ov.{${STAFF_ROLES.join(",")}}`)
       .order("first_name")
       .then(({ data }) =>
         setStaff(
@@ -175,17 +200,24 @@ function SetTargetsPage() {
     ]);
     setProducts(new Map(((prodRes.data ?? []) as Product[]).map((p) => [p.id, p])));
 
-    // Sold last month, by the same rules as Reports.
-    const prevMonth = addMonths(month, -1);
-    const pm = monthInfo(prevMonth);
-    const data = await loadSales(pm.first, pm.last);
+    // Sold in each of the last three months, by the same rules as Reports.
+    const months = [addMonths(month, -3), addMonths(month, -2), addMonths(month, -1)];
+    const data = await loadSales(monthInfo(months[0]).first, monthInfo(months[2]).last);
     const aliases = new Map(
       ((aliasRes.data ?? []) as { alias_product_id: string; product_id: string }[]).map((a) => [
         a.alias_product_id,
         a.product_id,
       ]),
     );
-    setLastMonthSold(tally(nextLines, aliases, data, pm.first, pm.last).byProduct);
+    setHistory(
+      months.map((mk) => {
+        const mi = monthInfo(mk);
+        return { month: mk, sold: tally(nextLines, aliases, data, mi.first, mi.last).byProduct };
+      }),
+    );
+    // How many people are in each contact group right now.
+    const sizes = await supabase.rpc("sales_target_group_sizes");
+    setGroupSizes(sizes.error ? null : (sizes.data as Record<string, number>));
     setLoading(false);
   }, [month]);
 
@@ -201,6 +233,12 @@ function SetTargetsPage() {
       ),
     [lines, products],
   );
+
+  const avgOf = (productId: string) => {
+    if (history.length === 0) return 0;
+    const total = history.reduce((sum, h) => sum + (h.sold.get(productId) ?? 0), 0);
+    return Math.round(total / history.length);
+  };
 
   const packageTarget = useMemo(
     () => lines.filter((l) => l.line_kind === "package").reduce((sum, l) => sum + l.target, 0),
@@ -270,7 +308,7 @@ function SetTargetsPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="Set targets"
-        description="Directors only. The team sees package numbers, never rand."
+        description="Directors only. The team sees package numbers, never rand. Sold = online and Longkloof desk sales, as in Reports."
       />
 
       {/* 1. Month and rand goal */}
@@ -338,8 +376,20 @@ function SetTargetsPage() {
               <thead className="text-left text-[10px] uppercase tracking-wider text-muted-foreground">
                 <tr>
                   <th className="py-1.5 font-medium">Package</th>
-                  <th className="py-1.5 text-right font-medium">Sold last month</th>
-                  <th className="py-1.5 text-right font-medium">Target</th>
+                  {history.map((h) => (
+                    <th
+                      key={h.month}
+                      className="hidden py-1.5 text-right font-medium sm:table-cell"
+                    >
+                      Sold {shortMonth(h.month)}
+                    </th>
+                  ))}
+                  <th className="py-1.5 text-right font-medium">3-month avg</th>
+                  <th className="py-1.5 text-right font-medium">{shortMonth(month)} target</th>
+                  <th className="py-1.5 text-right font-medium">
+                    vs{" "}
+                    {history.length ? shortMonth(history[history.length - 1].month) : "last month"}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -348,8 +398,16 @@ function SetTargetsPage() {
                     <td className="py-2 pr-2 font-medium">
                       {products.get(l.product_id)?.name ?? "Package"}
                     </td>
+                    {history.map((h) => (
+                      <td
+                        key={h.month}
+                        className="hidden py-2 text-right tabular-nums text-muted-foreground sm:table-cell"
+                      >
+                        {h.sold.get(l.product_id) ?? 0}
+                      </td>
+                    ))}
                     <td className="py-2 text-right tabular-nums text-muted-foreground">
-                      {lastMonthSold.get(l.product_id) ?? 0}
+                      {avgOf(l.product_id)}
                     </td>
                     <td className="py-2 pl-2 text-right">
                       <Input
@@ -366,6 +424,12 @@ function SetTargetsPage() {
                         className="ml-auto h-10 w-20 text-right text-base font-semibold"
                         aria-label={`Target for ${products.get(l.product_id)?.name ?? "package"}`}
                       />
+                    </td>
+                    <td className="py-2 pl-2 text-right text-xs font-semibold tabular-nums">
+                      {changeLabel(
+                        l.target,
+                        history[history.length - 1]?.sold.get(l.product_id) ?? 0,
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -396,7 +460,17 @@ function SetTargetsPage() {
                   key={g.group_key}
                   className="grid grid-cols-[1fr_5rem] items-center gap-2 py-2 sm:grid-cols-[1fr_5rem_12rem]"
                 >
-                  <span className="text-sm font-medium">{g.label}</span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">{g.label}</span>
+                    {groupSizes && groupSizes[g.group_key] != null ? (
+                      <span className="block text-xs text-muted-foreground">
+                        {GROUP_SIZE_LABEL[g.group_key] ?? "In this group now"}:{" "}
+                        <span className="font-semibold text-foreground">
+                          {groupSizes[g.group_key]}
+                        </span>
+                      </span>
+                    ) : null}
+                  </span>
                   <Input
                     inputMode="numeric"
                     value={String(g.target)}
