@@ -11,16 +11,21 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Banknote, Coins, CreditCard, Download, TrendingUp } from "lucide-react";
+import {
+  Banknote,
+  ChevronDown,
+  ChevronRight,
+  Coins,
+  CreditCard,
+  Download,
+  TrendingUp,
+} from "lucide-react";
 import { CopyableYocoId } from "@/components/admin/CopyableCheckoutId";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/admin/StatCard";
 import { supabase } from "@/lib/supabase";
-import {
-  PRODUCT_DISPLAY_GROUPS,
-  revenueChartLabelForCategories,
-} from "@/lib/productCategories";
+import { PRODUCT_DISPLAY_GROUPS, revenueChartLabelForCategories } from "@/lib/productCategories";
 import { downloadReportCsv } from "@/lib/reportsCsv";
 import { jhbDateKey, type PeriodBounds } from "@/lib/reportsPeriod";
 import { formatStudioDateTime } from "@/lib/timezone";
@@ -60,8 +65,18 @@ type UserCreditRow = {
   created_at: string | null;
   amount_paid_zar: number | null;
   products?:
-    | { name: string | null; price_zar: number | null; category: string | null; credit_count: number | null }
-    | { name: string | null; price_zar: number | null; category: string | null; credit_count: number | null }[]
+    | {
+        name: string | null;
+        price_zar: number | null;
+        category: string | null;
+        credit_count: number | null;
+      }
+    | {
+        name: string | null;
+        price_zar: number | null;
+        category: string | null;
+        credit_count: number | null;
+      }[]
     | null;
   profile?:
     | { first_name: string | null; last_name: string | null }
@@ -151,6 +166,15 @@ function shortDayLabel(dateKey: string): string {
 export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
   const [state, setState] = useState<SectionState>(EMPTY_STATE);
   const [profileId, setProfileId] = useState<string | null>(null);
+  const [onlineOpen, setOnlineOpen] = useState(false);
+  // Revenue mix: each category's share of the period's revenue (for forecasting and targets).
+  const revenueMix = useMemo(() => {
+    const total = state.byCategory.reduce((sum, c) => sum + c.revenue, 0);
+    return state.byCategory
+      .filter((c) => c.revenue > 0)
+      .map((c) => ({ ...c, pct: total > 0 ? (c.revenue / total) * 100 : 0 }))
+      .sort((a, b) => b.revenue - a.revenue);
+  }, [state.byCategory]);
   const { profile } = useAuth();
 
   const { startUtcIso, endUtcIso, dateKeys } = bounds;
@@ -219,8 +243,7 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
       if (offlineRes.error) console.error("revenue offline", offlineRes.error);
       if (liabilityRes.error) console.error("revenue liability", liabilityRes.error);
 
-      const firstErr =
-        purchasesRes.error ?? offlineRes.error ?? liabilityRes.error ?? null;
+      const firstErr = purchasesRes.error ?? offlineRes.error ?? liabilityRes.error ?? null;
 
       // One sale per purchase, counted at what was actually paid (same rules as Transactions):
       //   * a pack can be several credit rows (The Seeker, Access to: Longkloof & Green Point, add-ons):
@@ -242,7 +265,12 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
           const paid = Number(row.amount_paid_zar ?? 0) || 0;
           const key = online
             ? `yoco|${yoco}`
-            : [row.profile_id, row.product_id ?? row.product_name, yoco, String(row.created_at ?? "").slice(0, 16)].join("|");
+            : [
+                row.profile_id,
+                row.product_id ?? row.product_name,
+                yoco,
+                String(row.created_at ?? "").slice(0, 16),
+              ].join("|");
           const existing = groups.get(key);
           if (existing) {
             if (online) existing.amount = Math.max(existing.amount, paid);
@@ -314,7 +342,10 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
       }
       offlineRevenue += upgradeRevenue;
       if (upgradeRevenue > 0) {
-        byCategoryMap.set("Upgrades to both studios", (byCategoryMap.get("Upgrades to both studios") ?? 0) + upgradeRevenue);
+        byCategoryMap.set(
+          "Upgrades to both studios",
+          (byCategoryMap.get("Upgrades to both studios") ?? 0) + upgradeRevenue,
+        );
       }
       let dropInRevenue = 0;
       for (const d of (dropInRes.data ?? []) as { paid_amount_zar: number | null }[]) {
@@ -322,7 +353,10 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
       }
       offlineRevenue += dropInRevenue;
       if (dropInRevenue > 0) {
-        byCategoryMap.set("Drop-in classes", (byCategoryMap.get("Drop-in classes") ?? 0) + dropInRevenue);
+        byCategoryMap.set(
+          "Drop-in classes",
+          (byCategoryMap.get("Drop-in classes") ?? 0) + dropInRevenue,
+        );
       }
       const offlineByCategory = new Map<string, number>();
       for (const row of offlineRows) {
@@ -388,9 +422,8 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
 
       const totalRevenue = onlineRevenue + offlineRevenue;
       const passesSold = purchases.length;
-      const aov = passesSold + offlineRows.length > 0
-        ? totalRevenue / (passesSold + offlineRows.length)
-        : 0;
+      const aov =
+        passesSold + offlineRows.length > 0 ? totalRevenue / (passesSold + offlineRows.length) : 0;
 
       setState({
         loading: false,
@@ -420,10 +453,10 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
   const exportTopProductsCsv = () => {
     const header = ["Product", "Units sold", "Revenue (ZAR)"];
     const body = state.topProducts.map((p) => [p.name, p.units, Math.round(p.revenue)]);
-    downloadReportCsv(
-      `top-products-${new Date().toISOString().slice(0, 10)}.csv`,
-      [header, ...body],
-    );
+    downloadReportCsv(`top-products-${new Date().toISOString().slice(0, 10)}.csv`, [
+      header,
+      ...body,
+    ]);
   };
 
   const exportOnlinePurchasesCsv = () => {
@@ -443,16 +476,19 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
       yocoCheckoutId(p.yocoPaymentId) ?? "",
       yocoReferenceId(p.yocoPaymentId) ?? "",
     ]);
-    downloadReportCsv(
-      `online-purchases-${new Date().toISOString().slice(0, 10)}.csv`,
-      [header, ...body],
-    );
+    downloadReportCsv(`online-purchases-${new Date().toISOString().slice(0, 10)}.csv`, [
+      header,
+      ...body,
+    ]);
   };
 
   return (
     <section>
       <header className="mb-3 flex items-center justify-between gap-3">
-        <h3 className="font-display text-sm font-bold uppercase tracking-wide" style={{ color: SAGE }}>
+        <h3
+          className="font-display text-sm font-bold uppercase tracking-wide"
+          style={{ color: SAGE }}
+        >
           Revenue & Sales
         </h3>
       </header>
@@ -466,9 +502,7 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
       {/* Stat cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {state.loading ? (
-          Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-24 rounded-2xl" />
-          ))
+          Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-2xl" />)
         ) : (
           <>
             <StatCard
@@ -497,8 +531,11 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
 
       <p className="mt-3 text-xs text-muted-foreground">
         Total = online (Yoco / app purchases) + offline POS sales. Refunded credits are excluded.
-        Outstanding liability values unused, non-expired credits at the per-credit pack price; unlimited passes are flat-fee and excluded.
-        Online purchase rows below are the studio source of truth for who bought what. Match Yoco&apos;s CSV <strong>Online Reference</strong> to checkout ID (<code className="text-[10px]">ch_…</code>) and <strong>Reference</strong> to reference ID.
+        Outstanding liability values unused, non-expired credits at the per-credit pack price;
+        unlimited passes are flat-fee and excluded. Online purchase rows below are the studio source
+        of truth for who bought what. Match Yoco&apos;s CSV <strong>Online Reference</strong> to
+        checkout ID (<code className="text-[10px]">ch_…</code>) and <strong>Reference</strong> to
+        reference ID.
       </p>
 
       {/* Online vs offline split */}
@@ -608,6 +645,35 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
             </ResponsiveContainer>
           </div>
         )}
+        {!state.loading && revenueMix.length > 0 ? (
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Revenue mix
+            </p>
+            <ul className="space-y-1.5">
+              {revenueMix.map((c) => (
+                <li
+                  key={c.name}
+                  className="grid grid-cols-[minmax(0,10rem)_1fr_auto_auto] items-center gap-3 text-xs"
+                >
+                  <span className="truncate font-medium">{c.name}</span>
+                  <span className="h-2 overflow-hidden rounded-full bg-[#e8efe3]">
+                    <span
+                      className="block h-full rounded-full bg-[#7d9268]"
+                      style={{ width: `${Math.max(1, Math.round(c.pct))}%` }}
+                    />
+                  </span>
+                  <span className="w-12 text-right font-semibold tabular-nums">
+                    {c.pct.toFixed(1)}%
+                  </span>
+                  <span className="w-20 text-right tabular-nums text-muted-foreground">
+                    {formatRand(c.revenue)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
 
       {/* Online purchases — buyer / product / checkout ID */}
@@ -619,9 +685,24 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
         )}
       >
         <div className="mb-2 flex items-center justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <button
+            type="button"
+            onClick={() => setOnlineOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+            aria-expanded={onlineOpen}
+          >
+            {onlineOpen ? (
+              <ChevronDown className="h-4 w-4" />
+            ) : (
+              <ChevronRight className="h-4 w-4" />
+            )}
             Online purchases
-          </p>
+            {!state.loading ? (
+              <span className="font-normal normal-case tracking-normal">
+                ({state.onlinePurchases.length})
+              </span>
+            ) : null}
+          </button>
           <Button
             type="button"
             variant="outline"
@@ -633,14 +714,16 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
             <Download className="h-3 w-3" /> CSV
           </Button>
         </div>
-        {state.loading ? (
+        {state.loading && onlineOpen ? (
           <div className="space-y-2">
             {Array.from({ length: 5 }).map((_, i) => (
               <Skeleton key={i} className="h-10 w-full rounded-lg" />
             ))}
           </div>
-        ) : state.onlinePurchases.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">No online sales in this period.</p>
+        ) : !onlineOpen || state.loading ? null : state.onlinePurchases.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            No online sales in this period.
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-sm">

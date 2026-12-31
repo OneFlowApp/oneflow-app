@@ -57,10 +57,7 @@ type AttendanceRow = {
 
 type LtvRow = {
   profile_id: string | null;
-  products?:
-    | { price_zar: number | null }
-    | { price_zar: number | null }[]
-    | null;
+  products?: { price_zar: number | null } | { price_zar: number | null }[] | null;
 };
 
 type SectionState = {
@@ -76,6 +73,7 @@ type SectionState = {
   frequency: { name: string; value: number }[];
   lapsedRows: SegmentRow[];
   churnedRows: SegmentRow[];
+  neverStartedRows: SegmentRow[];
   topLtvRows: { id: string; name: string; email: string; ltv: number }[];
   errorMsg: string | null;
 };
@@ -97,6 +95,7 @@ const EMPTY: SectionState = {
   ],
   lapsedRows: [],
   churnedRows: [],
+  neverStartedRows: [],
   topLtvRows: [],
   errorMsg: null,
 };
@@ -192,9 +191,11 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
       if (attendanceRes.error) console.error("members attendance", attendanceRes.error);
       if (ltvRes.error) console.error("members ltv", ltvRes.error);
 
-      const firstErr = (customersRes.error ?? creditsRes.error ?? attendanceRes.error ?? ltvRes.error ?? null) as
-        | { message?: string }
-        | null;
+      const firstErr = (customersRes.error ??
+        creditsRes.error ??
+        attendanceRes.error ??
+        ltvRes.error ??
+        null) as { message?: string } | null;
 
       const customers = (customersRes.data ?? []) as CustomerRow[];
 
@@ -243,9 +244,12 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
       let churned = 0;
       let neverStarted = 0;
       // Anyone who has ever held a pass (bought, loaded or comp).
-      const everHadPass = new Set(((ltvRes.data ?? []) as LtvRow[]).map((r) => r.profile_id).filter(Boolean) as string[]);
+      const everHadPass = new Set(
+        ((ltvRes.data ?? []) as LtvRow[]).map((r) => r.profile_id).filter(Boolean) as string[],
+      );
       const lapsedRows: SegmentRow[] = [];
       const churnedRows: SegmentRow[] = [];
+      const neverStartedRows: SegmentRow[] = [];
 
       // New signups in period.
       let newSignups = 0;
@@ -284,6 +288,15 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
         } else if (last === null && !everHadPass.has(c.id)) {
           // Signed up but never had a pass or came to a class: not churned, they never started.
           neverStarted += 1;
+          neverStartedRows.push({
+            id: c.id,
+            name: fullName(c),
+            email: c.email ?? "",
+            lastAttended: null,
+            daysSince: c.created_at
+              ? Math.floor((now - Date.parse(c.created_at)) / 86400_000)
+              : null,
+          });
         } else {
           churned += 1;
           if (last !== null) {
@@ -334,6 +347,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
         lapsedCount: lapsed,
         churnedCount: churned,
         neverStartedCount: neverStarted,
+        neverStartedRows: neverStartedRows.sort((a, b) => (a.daysSince ?? 0) - (b.daysSince ?? 0)),
         avgLtv,
         segments: [
           { name: "Active", value: active, color: SAGE },
@@ -374,10 +388,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
   const exportLtvCsv = () => {
     const header = ["Rank", "Name", "Email", "Lifetime value (ZAR)"];
     const body = state.topLtvRows.map((r, i) => [i + 1, r.name, r.email, Math.round(r.ltv)]);
-    downloadReportCsv(`top-ltv-${new Date().toISOString().slice(0, 10)}.csv`, [
-      header,
-      ...body,
-    ]);
+    downloadReportCsv(`top-ltv-${new Date().toISOString().slice(0, 10)}.csv`, [header, ...body]);
   };
 
   return (
@@ -397,9 +408,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {state.loading ? (
-          Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-24 rounded-2xl" />
-          ))
+          Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-2xl" />)
         ) : (
           <>
             <StatCard
@@ -412,17 +421,44 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
               value={state.activeCount.toLocaleString()}
               icon={<Users className="h-4 w-4" />}
             />
-            <StatCard
-              label="Lapsed (30–60d)"
-              value={state.lapsedCount.toLocaleString()}
-              icon={<UserMinus className="h-4 w-4" />}
-            />
+            <button
+              type="button"
+              className="text-left"
+              onClick={() =>
+                document
+                  .getElementById("members-list-lapsed")
+                  ?.scrollIntoView({ behavior: "smooth" })
+              }
+              title="See the list"
+            >
+              <StatCard
+                label="Lapsed (30–60d)"
+                value={state.lapsedCount.toLocaleString()}
+                icon={<UserMinus className="h-4 w-4" />}
+                delta="See list"
+              />
+            </button>
             <StatCard
               label="Churned (60d+)"
               value={state.churnedCount.toLocaleString()}
               icon={<UserX className="h-4 w-4" />}
             />
-            <StatCard label="Signed up, never started" value={state.neverStartedCount.toLocaleString()} />
+            <button
+              type="button"
+              className="text-left"
+              onClick={() =>
+                document
+                  .getElementById("members-list-never-started")
+                  ?.scrollIntoView({ behavior: "smooth" })
+              }
+              title="See the list"
+            >
+              <StatCard
+                label="Signed up, never started"
+                value={state.neverStartedCount.toLocaleString()}
+                delta="See list"
+              />
+            </button>
             <StatCard
               label="Avg lifetime value"
               value={formatRand(state.avgLtv)}
@@ -433,12 +469,12 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
       </div>
 
       <p className="mt-3 text-xs text-muted-foreground">
-        New signups use the period above. The rest is as of today: <strong>Active</strong> = has a pass with
-        credits left, or came to a class in the last 30 days. <strong>Lapsed</strong> = last came 30–60 days ago
-        and has no pass running. <strong>Churned</strong> = had a pass or came before, but hasn't been in 60+ days
-        and has no pass running: these are members you've lost. <strong>Never started</strong> = signed up in the
-        app but never had a pass or came to a class. LTV = sum of pack prices the member has had (refunded
-        packs excluded).
+        New signups use the period above. The rest is as of today: <strong>Active</strong> = has a
+        pass with credits left, or came to a class in the last 30 days. <strong>Lapsed</strong> =
+        last came 30–60 days ago and has no pass running. <strong>Churned</strong> = had a pass or
+        came before, but hasn't been in 60+ days and has no pass running: these are members you've
+        lost. <strong>Never started</strong> = signed up in the app but never had a pass or came to
+        a class. LTV = sum of pack prices the member has had (refunded packs excluded).
       </p>
 
       {/* Distribution charts */}
@@ -511,10 +547,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
           ) : (
             <div className="h-[220px] w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={state.frequency}
-                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-                >
+                <BarChart data={state.frequency} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#3d4f36" }} />
                   <YAxis
                     tick={{ fontSize: 11, fill: "#3d4f36" }}
@@ -535,44 +568,59 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
 
       {/* Win-back tables */}
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {([
-          {
-            title: `Lapsed (${state.lapsedRows.length})`,
-            rows: state.lapsedRows,
-            filename: "lapsed-members",
-            tone: "border-orange-200/60 bg-orange-50/30",
-            nudgeKind: "lapsed" as const,
-          },
-          {
-            title: `Churned (${state.churnedRows.length})`,
-            rows: state.churnedRows,
-            filename: "churned-members",
-            tone: "border-rose-200/60 bg-rose-50/30",
-            nudgeKind: "churned" as const,
-          },
-        ] as const).map((bucket) => (
+        {(
+          [
+            {
+              title: `Signed up, never started (${state.neverStartedRows.length})`,
+              rows: state.neverStartedRows,
+              filename: "never-started-members",
+              tone: "border-sky-200/60 bg-sky-50/30",
+              nudgeKind: null,
+              anchor: "members-list-never-started",
+              daysLabel: "Days since sign-up",
+            },
+            {
+              title: `Lapsed (${state.lapsedRows.length})`,
+              rows: state.lapsedRows,
+              filename: "lapsed-members",
+              tone: "border-orange-200/60 bg-orange-50/30",
+              nudgeKind: "lapsed" as const,
+              anchor: "members-list-lapsed",
+              daysLabel: "Days",
+            },
+            {
+              title: `Churned (${state.churnedRows.length})`,
+              rows: state.churnedRows,
+              filename: "churned-members",
+              tone: "border-rose-200/60 bg-rose-50/30",
+              nudgeKind: "churned" as const,
+              anchor: "members-list-churned",
+              daysLabel: "Days",
+            },
+          ] as const
+        ).map((bucket) => (
           <div
             key={bucket.filename}
-            className={cn(
-              "rounded-2xl border bg-card p-4 shadow-sm sm:p-5",
-              bucket.tone,
-            )}
+            id={bucket.anchor}
+            className={cn("rounded-2xl border bg-card p-4 shadow-sm sm:p-5", bucket.tone)}
           >
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {bucket.title}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1 text-xs"
-                  onClick={() => openNudge(bucket.nudgeKind)}
-                  disabled={state.loading || bucket.rows.length === 0 || !canChangeReports}
-                >
-                  <Mail className="h-3 w-3" /> Send nudge
-                </Button>
+                {bucket.nudgeKind ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1 text-xs"
+                    onClick={() => bucket.nudgeKind && openNudge(bucket.nudgeKind)}
+                    disabled={state.loading || bucket.rows.length === 0 || !canChangeReports}
+                  >
+                    <Mail className="h-3 w-3" /> Send nudge
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
@@ -602,7 +650,7 @@ export function MembersSection({ bounds }: { bounds: PeriodBounds }) {
                     <tr>
                       <th className="px-2 py-2 font-medium">Member</th>
                       <th className="px-2 py-2 font-medium">Last visit</th>
-                      <th className="px-2 py-2 text-right font-medium">Days</th>
+                      <th className="px-2 py-2 text-right font-medium">{bucket.daysLabel}</th>
                     </tr>
                   </thead>
                   <tbody>

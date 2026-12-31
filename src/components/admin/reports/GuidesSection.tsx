@@ -283,7 +283,7 @@ export function GuidesSection({ bounds }: { bounds: PeriodBounds }) {
               icon={<Users className="h-4 w-4" />}
             />
             <StatCard
-              label="Unattributed"
+              label="Unguided Wellzone"
               value={state.unattributed.toLocaleString()}
               icon={<AlertTriangle className="h-4 w-4" />}
             />
