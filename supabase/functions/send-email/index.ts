@@ -295,7 +295,7 @@ function buildTemplate(template: TemplateName, data: Record<string, unknown> = {
     return Number.isFinite(n) && n >= 0 ? n : d;
   };
   const freeNote = data.free_booking
-    ? `<div style="background:#fff8f0;border-left:3px solid #e8923a;padding:12px 16px;border-radius:0;font-size:14px;color:#8a5a20;margin:16px 0;"><strong>This class is complimentary, but your spot is held for you.</strong> Please honour your class time. Cancel more than ${num(data.setting_late_cancel_window_minutes, 120) / 60} hours before at no cost. A late cancellation is R${num(data.setting_late_cancel_fee_zar, 100)} and a no-show is R${num(data.setting_no_show_fee_zar, 200)}, payable before your next booking.</div>`
+    ? `<div style="background:#fff8f0;border-left:3px solid #e8923a;padding:12px 16px;border-radius:0;font-size:14px;color:#8a5a20;margin:16px 0;"><strong>This class is complimentary, but your spot is held for you.</strong>${data.welcome_comp ? " <strong>You only have one complimentary class. Once your booking is confirmed, it can't be used again if you cancel, so please make sure you can attend. We'd love to see you there.</strong>" : ""} Please honour your class time. Cancel more than ${num(data.setting_late_cancel_window_minutes, 120) / 60} hours before ${data.welcome_comp ? "and there's no fee" : "at no cost"}. A late cancellation is R${num(data.setting_late_cancel_fee_zar, 100)} and a no-show is R${num(data.setting_no_show_fee_zar, 200)}, payable before your next booking.</div>`
     : "";
   const isReformer = /reformer/i.test(`${className} ${String(data.class_type ?? "")}`);
   const socksNote = isReformer
