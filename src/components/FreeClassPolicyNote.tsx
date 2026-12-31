@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase";
 let cached: { late: number; noShow: number; windowHours: number } | null = null;
 
 /** Free and comp classes: the cancellation policy applies in full (fees from Admin → Settings). */
-export function FreeClassPolicyNote() {
+export function FreeClassPolicyNote({ firstClass = false }: { firstClass?: boolean }) {
   const [fees, setFees] = useState(cached ?? { late: 100, noShow: 200, windowHours: 2 });
 
   useEffect(() => {
@@ -34,10 +34,17 @@ export function FreeClassPolicyNote() {
   return (
     <div className="mt-4 rounded-xl border border-[#e8923a]/50 bg-[#fff8f0] px-3 py-2.5 text-xs text-[#8a5a20]">
       <p className="font-semibold">This class is complimentary, but your spot is held for you.</p>
+      {firstClass ? (
+        <p className="mt-0.5 font-semibold">
+          You only have one complimentary class. Once your booking is confirmed, it can&apos;t be
+          used again if you cancel, so please make sure you can attend before you book. We&apos;d
+          love to see you there.
+        </p>
+      ) : null}
       <p className="mt-0.5">
-        Please honour your class time. Cancel more than {fees.windowHours} hours before at no cost.
-        A late cancellation is R{fees.late} and a no-show is R{fees.noShow}, payable before your
-        next booking.
+        Please honour your class time. Cancel more than {fees.windowHours} hours before{" "}
+        {firstClass ? "and there's no fee" : "at no cost"}. A late cancellation is R{fees.late} and
+        a no-show is R{fees.noShow}, payable before your next booking.
       </p>
     </div>
   );

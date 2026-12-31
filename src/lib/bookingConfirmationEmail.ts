@@ -16,6 +16,8 @@ export function bookingConfirmationEmailData(args: {
   towelAddon: boolean;
   /** Free or comp class: the email adds the honour-your-spot / fees note. */
   freeBooking?: boolean;
+  /** Paid with the one-off free first class: cancelling means losing it. */
+  welcomeComp?: boolean;
 }): Record<string, unknown> {
   const date = formatStudioDateLong(args.startsAtIso);
   const time = formatStudioTime12Upper(args.startsAtIso);
@@ -30,5 +32,6 @@ export function bookingConfirmationEmailData(args: {
     mat_addon: args.matAddon,
     towel_addon: args.towelAddon,
     free_booking: args.freeBooking === true,
+    welcome_comp: args.welcomeComp === true,
   };
 }
