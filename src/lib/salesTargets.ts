@@ -227,16 +227,6 @@ export const GROUP_STEPS: Record<string, string[]> = {
   ],
 };
 
-/** How sales are counted and credited (Set targets → How targets work). */
-export const HOW_TARGETS_WORK: string[] = [
-  "Set how many of each package to sell this month. The grey line shows what sold last month and the 3-month average.",
-  "Brings in adds up what those sales are worth. The team never sees rand.",
-  "Split the package total across the five groups below and give each group an owner.",
-  "Press Save targets. The team sees the numbers on Sales target straight away.",
-  "During the month the team taps a group, contacts people and taps Contacted.",
-  "Every package sale from a group counts towards its number. A desk sale is credited to whoever is chosen in 'Sold by' when loading the package. An online sale within 7 days of a Contacted tap is credited to whoever contacted them. Any other online sale shows as Online.",
-];
-
 /** What to say when contacting someone in the group. */
 export const GROUP_SCRIPT: Record<string, string> = {
   drop_in_clients:
@@ -280,4 +270,182 @@ export function sortGroupPeople(people: GroupPerson[]): GroupPerson[] {
     const lb = b.last_visit_at ?? b.signed_up_at ?? "";
     return lb.localeCompare(la);
   });
+}
+
+/** How sales are counted and credited, for the team (Sales target page, no rand). */
+export const HOW_SALES_COUNT: string[] = [
+  "Sales count from online purchases in the app and packages loaded at the Longkloof desk. Comps, staff passes and De Waterkant sales don't count.",
+  "This week runs Monday to Sunday. The weekly number is the month's target spread evenly over the days.",
+  "Tap a group to see the people in it. Message them, then tap Contacted.",
+  "Every package sale from a group counts. A desk sale goes to whoever is chosen in 'Sold by' when loading the package. An online sale within 7 days of a Contacted tap goes to whoever contacted them. Any other online sale shows as Online.",
+];
+
+/** Groups filled by things that happen during the month, so size them from last month. */
+const EVENT_GROUPS = new Set(["new_signups", "members_friends"]);
+
+export type TargetAnalysis = {
+  monthRevenue: { month: string; zar: number }[];
+  avgRevenue: number;
+  growthPct: number | null;
+  mix: { id: string; avg: number; share: number }[];
+  recLines: Map<string, number>;
+  recBringsIn: number;
+  renewalsLast: number;
+  recGroups: Map<string, number>;
+  groupRows: {
+    key: string;
+    people: number;
+    lastRate: number | null;
+    expected: number;
+    rec: number;
+  }[];
+  notes: string[];
+};
+
+const rand = (n: number) => `R${Math.round(n).toLocaleString("en-ZA").replace(/,/g, " ")}`;
+
+/**
+ * Plain arithmetic on the last three months (no guessing):
+ * 1. Revenue = units sold × list price, per month.
+ * 2. Package targets = each package's 3-month average × (goal ÷ average revenue), rounded,
+ *    then topped up on the biggest earner until the goal is covered.
+ * 3. Renewals = last month's package sales from people in none of the groups.
+ * 4. Groups share what's left, in proportion to what each would bring at last month's rate.
+ */
+export function analyseTargets(input: {
+  goal: number;
+  lines: TargetLine[];
+  prices: Map<string, number>;
+  names: Map<string, string>;
+  history: { month: string; sold: Map<string, number> }[];
+  groups: TargetGroup[];
+  thisSizes: GroupSummary | null;
+  lastSizes: GroupSummary | null;
+}): TargetAnalysis {
+  const { goal, lines, prices, names, history, groups, thisSizes, lastSizes } = input;
+  const price = (id: string) => prices.get(id) ?? 0;
+  const name = (id: string) => names.get(id) ?? "Package";
+  const notes: string[] = [];
+
+  const monthRevenue = history.map((h) => ({
+    month: h.month,
+    zar: lines.reduce((s, l) => s + (h.sold.get(l.product_id) ?? 0) * price(l.product_id), 0),
+  }));
+  const n = Math.max(1, history.length);
+  const avgOf = (id: string) => history.reduce((s, h) => s + (h.sold.get(id) ?? 0), 0) / n;
+  const avgRevenue = monthRevenue.reduce((s, m) => s + m.zar, 0) / n;
+  const growthPct = avgRevenue > 0 ? Math.round(((goal - avgRevenue) / avgRevenue) * 100) : null;
+
+  const mix = lines
+    .map((l) => ({
+      id: l.product_id,
+      avg: avgOf(l.product_id),
+      share: avgRevenue > 0 ? (avgOf(l.product_id) * price(l.product_id)) / avgRevenue : 0,
+    }))
+    .sort((a, b) => b.share - a.share);
+
+  // Package targets.
+  const f = avgRevenue > 0 ? goal / avgRevenue : 1;
+  const recLines = new Map<string, number>();
+  for (const l of lines) {
+    const a = avgOf(l.product_id);
+    recLines.set(l.product_id, a > 0 ? Math.round(a * f) : l.target);
+  }
+  const total = () =>
+    lines.reduce((s, l) => s + (recLines.get(l.product_id) ?? 0) * price(l.product_id), 0);
+  const topPackage = mix.find(
+    (m) => lines.find((l) => l.product_id === m.id)?.line_kind === "package",
+  );
+  for (let i = 0; i < 500 && topPackage && price(topPackage.id) > 0 && total() < goal; i++) {
+    recLines.set(topPackage.id, (recLines.get(topPackage.id) ?? 0) + 1);
+  }
+  const recBringsIn = total();
+
+  // Notes on the goal and the mix.
+  const last = monthRevenue[monthRevenue.length - 1];
+  if (growthPct != null) {
+    notes.push(
+      `Your last 3 months averaged ${rand(avgRevenue)} a month${last ? ` (${monthLabel(last.month).split(" ")[0]}: ${rand(last.zar)})` : ""}. ${rand(goal)} is ${growthPct >= 0 ? `${growthPct}% more` : `${Math.abs(growthPct)}% less`} than the average.`,
+    );
+  }
+  const top3 = mix.filter((m) => m.share > 0).slice(0, 3);
+  if (top3.length) {
+    notes.push(
+      `${top3.map((m) => name(m.id)).join(", ")} bring in ${Math.round(top3.reduce((s, m) => s + m.share, 0) * 100)}% of revenue, so most of the growth has to come from them.`,
+    );
+  }
+  if (growthPct != null && growthPct >= 25) {
+    notes.push(
+      `That's a big jump: every package would have to grow ${growthPct}% at once. It's more realistic to push two or three packages hard than to raise everything.`,
+    );
+  }
+  const fresh = lines.filter((l) => avgOf(l.product_id) === 0 && l.target > 0);
+  if (fresh.length) {
+    notes.push(
+      `${fresh.map((l) => name(l.product_id)).join(", ")} had no sales in the last 3 months, so the target is kept as it was. Treat it as a guess.`,
+    );
+  }
+
+  // Renewals and groups.
+  const pkgIds = lines.filter((l) => l.line_kind === "package").map((l) => l.product_id);
+  const lastHist = history[history.length - 1];
+  const lastPkgSales = lastHist ? pkgIds.reduce((s, id) => s + (lastHist.sold.get(id) ?? 0), 0) : 0;
+  const lastGroupSales = groups.reduce((s, g) => s + (lastSizes?.[g.group_key]?.counted ?? 0), 0);
+  const renewalsLast = Math.max(0, lastPkgSales - lastGroupSales);
+  const pkgTarget = pkgIds.reduce((s, id) => s + (recLines.get(id) ?? 0), 0);
+
+  const groupRows = groups.map((g) => {
+    const l = lastSizes?.[g.group_key];
+    const t = thisSizes?.[g.group_key];
+    const lastRate = l && l.people > 0 ? l.counted / l.people : null;
+    const people = EVENT_GROUPS.has(g.group_key)
+      ? Math.max(l?.people ?? 0, t?.people ?? 0)
+      : (t?.people ?? 0);
+    return { key: g.group_key, people, lastRate, expected: (lastRate ?? 0) * people, rec: 0 };
+  });
+  const need = Math.max(0, pkgTarget - renewalsLast);
+  const expectedSum = groupRows.reduce((s, r) => s + r.expected, 0);
+  for (const r of groupRows) {
+    r.rec = Math.round(
+      expectedSum > 0 ? (need * r.expected) / expectedSum : need / Math.max(1, groupRows.length),
+    );
+    r.rec = Math.min(r.rec, r.people);
+  }
+  const recGroups = new Map(groupRows.map((r) => [r.key, r.rec]));
+
+  if (lastHist) {
+    notes.push(
+      `Last month ${lastPkgSales} packages sold: about ${lastGroupSales} from the five groups and ${renewalsLast} from current members renewing. If renewals hold, the groups need to bring in ${need} of the ${pkgTarget}.`,
+    );
+  }
+  const expectedRounded = Math.round(expectedSum);
+  if (expectedSum > 0 && expectedRounded + renewalsLast < pkgTarget) {
+    notes.push(
+      `At last month's buying rates the groups bring in about ${expectedRounded}, so you're about ${pkgTarget - renewalsLast - expectedRounded} short. The team will need to contact more people or convert more of them.`,
+    );
+  }
+  const biggest = [...groupRows].sort((a, b) => b.people - a.people)[0];
+  const label = (k: string) => groups.find((g) => g.group_key === k)?.label ?? k;
+  if (biggest && biggest.people > 0) {
+    notes.push(
+      `Your biggest pool is ${label(biggest.key)} (${biggest.people} people${biggest.lastRate != null ? `, ${Math.round(biggest.lastRate * 100)}% bought last month` : ""}).`,
+    );
+  }
+  for (const r of groupRows) {
+    if (r.people > 0 && r.rec >= r.people * 0.5) {
+      notes.push(`${label(r.key)} only has about ${r.people} people, so keep its target small.`);
+    }
+  }
+  return {
+    monthRevenue,
+    avgRevenue,
+    growthPct,
+    mix,
+    recLines,
+    recBringsIn,
+    renewalsLast,
+    recGroups,
+    groupRows,
+    notes,
+  };
 }

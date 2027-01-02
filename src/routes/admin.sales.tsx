@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, Lock } from "lucide-react";
+import { ChevronDown, ChevronRight, Lock } from "lucide-react";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { SalesGroupSheet } from "@/components/admin/SalesGroupSheet";
 import { useAuth } from "@/contexts/auth";
@@ -21,6 +21,7 @@ import {
   type CountedSale,
   type DeskSingle,
   type GroupSummary,
+  HOW_SALES_COUNT,
   type TargetGroup,
   type TargetLine,
 } from "@/lib/salesTargets";
@@ -49,6 +50,7 @@ function SalesTargetPage() {
   const [notPublished, setNotPublished] = useState(false);
   const [state, setState] = useState<Loaded | null>(null);
   const [summary, setSummary] = useState<GroupSummary | null>(null);
+  const [showHow, setShowHow] = useState(false);
   const [openGroup, setOpenGroup] = useState<{ group_key: string; label: string } | null>(null);
   const { profile } = useAuth();
   const canSetTargets = canOpenAdminPage(profile, "/admin/targets");
@@ -351,6 +353,30 @@ function SalesTargetPage() {
           </section>
         </div>
       )}
+
+      {state && !notPublished ? (
+        <section className="mt-4 rounded-2xl border border-border bg-card px-5 py-3">
+          <button
+            type="button"
+            onClick={() => setShowHow((v) => !v)}
+            className="flex w-full items-center justify-between text-left text-sm font-semibold"
+            aria-expanded={showHow}
+          >
+            How sales are counted
+            <ChevronDown
+              className={cn("h-4 w-4 transition-transform", showHow && "rotate-180")}
+              aria-hidden
+            />
+          </button>
+          {showHow ? (
+            <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
+              {HOW_SALES_COUNT.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ol>
+          ) : null}
+        </section>
+      ) : null}
 
       <SalesGroupSheet
         month={info.first}

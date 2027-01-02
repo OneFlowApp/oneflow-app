@@ -204,3 +204,86 @@ describe("sortGroupPeople", () => {
     expect(out.map((p) => p.profile_id)).toEqual(["recent", "old", "contacted", "bought"]);
   });
 });
+
+describe("analyseTargets", () => {
+  it("scales the mix to the goal, covers it, and leaves renewals out of the groups", async () => {
+    const { analyseTargets } = await import("@/lib/salesTargets");
+    const line = (id: string, kind: "package" | "drop_in", target: number, sort: number) => ({
+      product_id: id,
+      target,
+      line_kind: kind,
+      drop_in_room: null,
+      push_first: id === "otm",
+      sort,
+    });
+    const lines = [
+      line("otm", "package", 74, 1),
+      line("k8", "package", 40, 2),
+      line("di", "drop_in", 100, 3),
+    ];
+    const prices = new Map([
+      ["otm", 1650],
+      ["k8", 2400],
+      ["di", 250],
+    ]);
+    const month = (m: string, otm: number, k8: number, di: number) => ({
+      month: m,
+      sold: new Map([
+        ["otm", otm],
+        ["k8", k8],
+        ["di", di],
+      ]),
+    });
+    // Each month: 50×1650 + 20×2400 + 100×250 = R155 500.
+    const history = [
+      month("2026-10", 50, 20, 100),
+      month("2026-11", 50, 20, 100),
+      month("2026-12", 50, 20, 100),
+    ];
+    const groups = [
+      {
+        group_key: "drop_in_clients",
+        label: "Drop in clients",
+        target: 0,
+        owner_id: null,
+        sort: 1,
+      },
+      {
+        group_key: "never_came",
+        label: "Signed up, never came",
+        target: 0,
+        owner_id: null,
+        sort: 2,
+      },
+    ];
+    const a = analyseTargets({
+      goal: 186600, // +20%
+      lines,
+      prices,
+      names: new Map([["otm", "On The Mat 1 Month"]]),
+      history,
+      groups,
+      thisSizes: {
+        drop_in_clients: { people: 100, counted: 0, online: 0 },
+        never_came: { people: 400, counted: 0, online: 0 },
+      },
+      lastSizes: {
+        drop_in_clients: { people: 100, counted: 10, online: 0 },
+        never_came: { people: 400, counted: 10, online: 0 },
+      },
+    });
+    expect(a.avgRevenue).toBe(155500);
+    expect(a.growthPct).toBe(20);
+    expect(a.recLines.get("otm")).toBe(60);
+    expect(a.recLines.get("k8")).toBe(24);
+    expect(a.recLines.get("di")).toBe(120);
+    expect(a.recBringsIn).toBeGreaterThanOrEqual(186600);
+    // Dec: 70 packages, 20 from groups → 50 renewals; groups share 84 − 50 = 34 by last month's rates.
+    expect(a.renewalsLast).toBe(50);
+    // Both groups would bring 10 at last month's rate, so they split the 34 evenly.
+    expect(a.recGroups.get("drop_in_clients")).toBe(17);
+    expect((a.recGroups.get("drop_in_clients") ?? 0) + (a.recGroups.get("never_came") ?? 0)).toBe(
+      34,
+    );
+  });
+});

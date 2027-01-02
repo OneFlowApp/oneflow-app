@@ -26,10 +26,11 @@ import {
   monthLabel,
   GROUP_HELP,
   GROUP_STEPS,
-  HOW_TARGETS_WORK,
+  analyseTargets,
   tally,
   TZ,
   type GroupSummary,
+  type TargetAnalysis,
   type TargetGroup,
   type TargetLine,
 } from "@/lib/salesTargets";
@@ -77,7 +78,8 @@ function SetTargetsPage() {
   const [groupSizes, setGroupSizes] = useState<GroupSummary | null>(null);
   const [lastGroupSizes, setLastGroupSizes] = useState<GroupSummary | null>(null);
   const [showDropIns, setShowDropIns] = useState(false);
-  const [showHow, setShowHow] = useState(false);
+  const [goal, setGoal] = useState("");
+  const [analysis, setAnalysis] = useState<TargetAnalysis | null>(null);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
 
@@ -117,7 +119,8 @@ function SetTargetsPage() {
     setError(null);
     setDirty(false);
     const first = `${month}-01`;
-    const [mRes, pRes, grRes] = await Promise.all([
+    setAnalysis(null);
+    const [mRes, pRes, grRes, goalRes] = await Promise.all([
       supabase
         .from("sales_target_months")
         .select("status, published_at")
@@ -133,8 +136,10 @@ function SetTargetsPage() {
         .select("group_key, label, target, owner_id, sort")
         .eq("month", first)
         .order("sort"),
+      supabase.from("sales_target_goals").select("goal_zar").eq("month", first).maybeSingle(),
     ]);
     const err = mRes.error ?? pRes.error ?? grRes.error;
+    let nextGoal = goalRes.data?.goal_zar != null ? String(Math.round(goalRes.data.goal_zar)) : "";
     if (err) {
       setError(supabaseErrorMessage(err, "Could not load targets"));
       setLoading(false);
@@ -153,7 +158,7 @@ function SetTargetsPage() {
         .limit(1)
         .maybeSingle();
       if (prev?.month) {
-        const [pp, pg] = await Promise.all([
+        const [pp, pg, pgoal] = await Promise.all([
           supabase
             .from("sales_target_packages")
             .select("product_id, target, line_kind, drop_in_room, push_first, sort")
@@ -164,7 +169,13 @@ function SetTargetsPage() {
             .select("group_key, label, target, owner_id, sort")
             .eq("month", prev.month)
             .order("sort"),
+          supabase
+            .from("sales_target_goals")
+            .select("goal_zar")
+            .eq("month", prev.month)
+            .maybeSingle(),
         ]);
+        if (pgoal.data?.goal_zar != null) nextGoal = String(Math.round(pgoal.data.goal_zar));
         nextLines = (pp.data ?? []) as TargetLine[];
         nextGroups = (pg.data ?? []) as TargetGroup[];
       }
@@ -173,6 +184,7 @@ function SetTargetsPage() {
     setStatus(mRes.data ? (mRes.data as { status: string; published_at: string | null }) : null);
     setLines(nextLines);
     setGroups(nextGroups);
+    setGoal(nextGoal);
 
     const ids = nextLines.map((l) => l.product_id);
     const [prodRes, aliasRes] = await Promise.all([
@@ -233,6 +245,38 @@ function SetTargetsPage() {
     [lines],
   );
   const groupsTotal = useMemo(() => groups.reduce((sum, g) => sum + g.target, 0), [groups]);
+  const goalNumber = Math.max(0, Math.round(Number(goal.replace(/[^\d.]/g, "")) || 0));
+
+  const analyse = () => {
+    if (!goalNumber) {
+      toast.error("Enter the monthly goal first");
+      return;
+    }
+    setAnalysis(
+      analyseTargets({
+        goal: goalNumber,
+        lines,
+        prices: new Map([...products.values()].map((p) => [p.id, Number(p.price_zar ?? 0) || 0])),
+        names: new Map([...products.values()].map((p) => [p.id, p.name])),
+        history,
+        groups,
+        thisSizes: groupSizes,
+        lastSizes: lastGroupSizes,
+      }),
+    );
+  };
+
+  const applyRecommendations = () => {
+    if (!analysis) return;
+    setLines((ls) =>
+      ls.map((l) => ({ ...l, target: analysis.recLines.get(l.product_id) ?? l.target })),
+    );
+    setGroups((gs) =>
+      gs.map((g) => ({ ...g, target: analysis.recGroups.get(g.group_key) ?? g.target })),
+    );
+    setDirty(true);
+    toast.success("Recommended targets filled in. Change any you like, then save.");
+  };
 
   const monthOptions = useMemo(() => {
     const set = new Set<string>([
@@ -245,7 +289,7 @@ function SetTargetsPage() {
   }, [knownMonths, thisMonth]);
 
   const publish = async () => {
-    const goalZar = Math.round(bringsIn);
+    const goalZar = goalNumber || Math.round(bringsIn);
     setSaving(true);
     const first = `${month}-01`;
     try {
@@ -358,28 +402,122 @@ function SetTargetsPage() {
         </p>
       ) : (
         <>
-          {/* How targets work */}
-          <section className="mb-4 rounded-2xl border border-border bg-card px-4 py-3">
-            <button
-              type="button"
-              onClick={() => setShowHow((v) => !v)}
-              className="flex w-full items-center justify-between text-left text-sm font-semibold"
-              aria-expanded={showHow}
-            >
-              How targets work
-              <ChevronDown
-                className={cn("h-4 w-4 transition-transform", showHow && "rotate-180")}
-                aria-hidden
-              />
-            </button>
-            {showHow ? (
-              <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
-                {HOW_TARGETS_WORK.map((t) => (
+          {/* 1. Monthly goal */}
+          <section className="mb-4 rounded-2xl border border-border bg-card p-4">
+            <label htmlFor="goal" className="text-sm font-semibold">
+              Monthly goal
+            </label>
+            <p className="text-xs text-muted-foreground">
+              What {monthLabel(month).split(" ")[0]} should bring in. Only directors see this.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <div className="relative flex-1">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base font-semibold text-muted-foreground">
+                  R
+                </span>
+                <Input
+                  id="goal"
+                  inputMode="numeric"
+                  value={goal}
+                  onChange={(e) => {
+                    setGoal(e.target.value.replace(/[^\d\s]/g, ""));
+                    setDirty(true);
+                  }}
+                  className="h-11 pl-7 text-lg font-semibold"
+                  placeholder="450000"
+                />
+              </div>
+              <Button
+                type="button"
+                className="h-11 bg-[#a3b693] px-5 text-white hover:bg-[#8fa67d]"
+                onClick={analyse}
+              >
+                Analyse
+              </Button>
+            </div>
+          </section>
+
+          {/* 2. Analysis */}
+          {analysis ? (
+            <section className="mb-4 rounded-2xl border-2 border-[#a3b693] bg-card p-4">
+              <h2 className="font-display text-base font-semibold">Analysis</h2>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {analysis.monthRevenue.map((m) => (
+                  <div key={m.month} className="rounded-xl bg-muted/50 px-3 py-2">
+                    <p className="text-xs text-muted-foreground">{shortMonth(m.month)}</p>
+                    <p className="font-semibold tabular-nums">{formatRand(m.zar)}</p>
+                  </div>
+                ))}
+              </div>
+
+              <p className="mt-4 text-sm font-semibold">Revenue mix (last 3 months)</p>
+              <ul className="mt-1 space-y-1.5">
+                {analysis.mix
+                  .filter((m) => m.share > 0)
+                  .map((m) => (
+                    <li key={m.id} className="text-xs">
+                      <div className="flex justify-between gap-2">
+                        <span className="truncate">{products.get(m.id)?.name ?? "Package"}</span>
+                        <span className="shrink-0 tabular-nums text-muted-foreground">
+                          {Math.round(m.avg)} a month · {Math.round(m.share * 100)}%
+                        </span>
+                      </div>
+                      <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-[#a3b693]"
+                          style={{ width: `${Math.round(m.share * 100)}%` }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+              </ul>
+
+              <p className="mt-4 text-sm font-semibold">What this means</p>
+              <ol className="mt-1 list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
+                {analysis.notes.map((t) => (
                   <li key={t}>{t}</li>
                 ))}
               </ol>
-            ) : null}
-          </section>
+
+              <p className="mt-4 text-sm font-semibold">Recommended targets</p>
+              <ul className="mt-1 divide-y divide-border text-sm">
+                {lines.map((l) => (
+                  <li key={l.product_id} className="flex justify-between gap-2 py-1.5">
+                    <span className="truncate">
+                      {products.get(l.product_id)?.name ?? "Package"}
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      <span className="text-muted-foreground">
+                        avg {Math.round(analysis.mix.find((m) => m.id === l.product_id)?.avg ?? 0)}{" "}
+                        →{" "}
+                      </span>
+                      <span className="font-semibold">{analysis.recLines.get(l.product_id)}</span>
+                    </span>
+                  </li>
+                ))}
+                {groups.map((g) => (
+                  <li key={g.group_key} className="flex justify-between gap-2 py-1.5">
+                    <span className="truncate">{g.label}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">
+                      {analysis.recGroups.get(g.group_key)}
+                    </span>
+                  </li>
+                ))}
+                <li className="flex justify-between gap-2 py-1.5 font-semibold">
+                  <span>Brings in</span>
+                  <span className="tabular-nums">{formatRand(analysis.recBringsIn)}</span>
+                </li>
+              </ul>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3 h-11 w-full"
+                onClick={applyRecommendations}
+              >
+                Use these targets
+              </Button>
+            </section>
+          ) : null}
 
           {/* Packages */}
           <section className="mb-4 rounded-2xl border border-border bg-card px-4">
@@ -457,7 +595,8 @@ function SetTargetsPage() {
           <section className="mb-4 rounded-2xl border border-border bg-card px-4 pt-3">
             <h2 className="font-display text-base font-semibold">Who to contact</h2>
             <p className="text-xs text-muted-foreground">
-              Package sales to get from each group, and who contacts them.
+              New package sales to get from each group, and who contacts them. Current members
+              renewing aren&apos;t in a group.
             </p>
             <ul className="divide-y divide-border">
               {groups.map((g, i) => (
@@ -568,10 +707,21 @@ function SetTargetsPage() {
             <p
               className={cn(
                 "border-t border-border py-3 text-right text-sm font-semibold",
-                groupsTotal === packageTarget ? "text-[#3d4f36]" : "text-orange-700",
+                groupsTotal + (analysis?.renewalsLast ?? 0) >= packageTarget
+                  ? "text-[#3d4f36]"
+                  : "text-orange-700",
               )}
             >
-              Adds up to {groupsTotal} of {packageTarget} packages
+              {analysis ? (
+                <>
+                  Groups {groupsTotal} + about {analysis.renewalsLast} renewals ={" "}
+                  {groupsTotal + analysis.renewalsLast} of {packageTarget} packages
+                </>
+              ) : (
+                <>
+                  Groups add up to {groupsTotal} of {packageTarget} packages
+                </>
+              )}
             </p>
           </section>
 
