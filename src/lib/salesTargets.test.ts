@@ -156,3 +156,49 @@ describe("access", () => {
     );
   });
 });
+
+describe("sortGroupPeople", () => {
+  it("puts not contacted first (latest visit first), then contacted, then bought", async () => {
+    const { sortGroupPeople } = await import("@/lib/salesTargets");
+    const base = {
+      full_name: null,
+      phone: null,
+      signed_up_at: null,
+      contacted_by_name: null,
+      contacted_by: null,
+      bought_name: null,
+      counts: false,
+    };
+    const out = sortGroupPeople([
+      {
+        ...base,
+        profile_id: "bought",
+        last_visit_at: "2026-12-01",
+        contacted_at: null,
+        bought_at: "2027-01-02",
+      },
+      {
+        ...base,
+        profile_id: "contacted",
+        last_visit_at: "2026-12-20",
+        contacted_at: "2027-01-02",
+        bought_at: null,
+      },
+      {
+        ...base,
+        profile_id: "old",
+        last_visit_at: "2026-10-01",
+        contacted_at: null,
+        bought_at: null,
+      },
+      {
+        ...base,
+        profile_id: "recent",
+        last_visit_at: "2026-11-25",
+        contacted_at: null,
+        bought_at: null,
+      },
+    ]);
+    expect(out.map((p) => p.profile_id)).toEqual(["recent", "old", "contacted", "bought"]);
+  });
+});

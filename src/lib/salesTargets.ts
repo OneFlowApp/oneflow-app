@@ -185,3 +185,54 @@ export function perDay(target: number, soldBeforeToday: number, daysLeftInclToda
 export function weeklyTarget(monthTarget: number, daysInMonth: number): number {
   return Math.round((monthTarget * 7) / daysInMonth);
 }
+
+/** Who is in each contact group (shown under the group name). */
+export const GROUP_HELP: Record<string, string> = {
+  drop_in_clients: "Bought a drop in in the 60 days before the 1st, no package on the 1st",
+  never_came: "Signed up before the 1st, never booked a class",
+  stopped_coming: "No visit in the 30 days before the 1st, no package on the 1st",
+  new_signups: "Signed up this month",
+  members_friends: "Invited to a class by a member this month, no package",
+};
+
+/** What to say when contacting someone in the group. */
+export const GROUP_SCRIPT: Record<string, string> = {
+  drop_in_clients:
+    "Say: you've been coming in a lot. A package works out cheaper than drop ins. Shall I set one up for you?",
+  never_came: "Say: we'd love to see you for your first class. Which day suits you this week?",
+  stopped_coming: "Say: we've missed you. Which class can I book you into this week?",
+  new_signups: "Say: welcome to One Flow! Which class can I book you into this week?",
+  members_friends:
+    "Say: your friend loves their classes here. Want to join them for one this week?",
+};
+
+/** A sale counts for a group when they were marked Contacted and bought within this many days. */
+export const CONTACT_CREDIT_DAYS = 7;
+
+export type GroupPerson = {
+  profile_id: string;
+  full_name: string | null;
+  phone: string | null;
+  signed_up_at: string | null;
+  last_visit_at: string | null;
+  contacted_by_name: string | null;
+  contacted_by: string | null;
+  contacted_at: string | null;
+  bought_name: string | null;
+  bought_at: string | null;
+  counts: boolean;
+};
+
+export type GroupSummary = Record<string, { people: number; counted: number }>;
+
+/** Not contacted first (most recent visit first), then contacted, then bought. */
+export function sortGroupPeople(people: GroupPerson[]): GroupPerson[] {
+  const rank = (p: GroupPerson) => (p.bought_at ? 2 : p.contacted_at ? 1 : 0);
+  return [...people].sort((a, b) => {
+    const r = rank(a) - rank(b);
+    if (r !== 0) return r;
+    const la = a.last_visit_at ?? a.signed_up_at ?? "";
+    const lb = b.last_visit_at ?? b.signed_up_at ?? "";
+    return lb.localeCompare(la);
+  });
+}

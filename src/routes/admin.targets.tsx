@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Send } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -24,8 +24,10 @@ import {
   monthInfo,
   monthKeyOf,
   monthLabel,
+  GROUP_HELP,
   tally,
   TZ,
+  type GroupSummary,
   type TargetGroup,
   type TargetLine,
 } from "@/lib/salesTargets";
@@ -41,26 +43,11 @@ type Staff = { id: string; name: string };
 const STAFF_ROLES = ["director", "management", "marketing", "front_desk", "boh"];
 const NO_OWNER = "__none__";
 
-const GROUP_SIZE_LABEL: Record<string, string> = {
-  drop_in_clients: "Bought a drop in in the last 60 days, no package now",
-  never_came: "Signed up, never booked, now",
-  stopped_coming: "No visit in 30+ days and no pass, now",
-  new_signups: "Signed up last month",
-  members_friends: "Invited by a member last month, no package now",
-};
-
 function shortMonth(monthKey: string) {
   const [y, m] = monthKey.split("-").map(Number);
   return new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(
     new Date(Date.UTC(y, m - 1, 1)),
   );
-}
-
-/** "+38%" / "−10%" / "new" compared with last month's sales. */
-function changeLabel(target: number, lastMonth: number) {
-  if (lastMonth <= 0) return target > 0 ? "new" : "—";
-  const pct = Math.round(((target - lastMonth) / lastMonth) * 100);
-  return pct === 0 ? "same" : `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`;
 }
 
 function formatRand(n: number) {
@@ -79,14 +66,14 @@ function SetTargetsPage() {
     null,
   );
   const [isNew, setIsNew] = useState(false);
-  const [goal, setGoal] = useState("");
   const [lines, setLines] = useState<TargetLine[]>([]);
   const [groups, setGroups] = useState<TargetGroup[]>([]);
   const [products, setProducts] = useState<Map<string, Product>>(new Map());
   const [staff, setStaff] = useState<Staff[]>([]);
   // Sold in each of the last three months (oldest first), for the data columns.
   const [history, setHistory] = useState<{ month: string; sold: Map<string, number> }[]>([]);
-  const [groupSizes, setGroupSizes] = useState<Record<string, number> | null>(null);
+  const [groupSizes, setGroupSizes] = useState<GroupSummary | null>(null);
+  const [showDropIns, setShowDropIns] = useState(false);
   const [dirty, setDirty] = useState(false);
 
   // Months already in the database, so the picker can offer them.
@@ -125,13 +112,12 @@ function SetTargetsPage() {
     setError(null);
     setDirty(false);
     const first = `${month}-01`;
-    const [mRes, gRes, pRes, grRes] = await Promise.all([
+    const [mRes, pRes, grRes] = await Promise.all([
       supabase
         .from("sales_target_months")
         .select("status, published_at")
         .eq("month", first)
         .maybeSingle(),
-      supabase.from("sales_target_goals").select("goal_zar").eq("month", first).maybeSingle(),
       supabase
         .from("sales_target_packages")
         .select("product_id, target, line_kind, drop_in_room, push_first, sort")
@@ -143,7 +129,7 @@ function SetTargetsPage() {
         .eq("month", first)
         .order("sort"),
     ]);
-    const err = mRes.error ?? gRes.error ?? pRes.error ?? grRes.error;
+    const err = mRes.error ?? pRes.error ?? grRes.error;
     if (err) {
       setError(supabaseErrorMessage(err, "Could not load targets"));
       setLoading(false);
@@ -151,7 +137,6 @@ function SetTargetsPage() {
     }
     let nextLines = (pRes.data ?? []) as TargetLine[];
     let nextGroups = (grRes.data ?? []) as TargetGroup[];
-    let nextGoal = gRes.data ? String(gRes.data.goal_zar ?? "") : "";
     const exists = Boolean(mRes.data);
     if (!exists) {
       // New month: start the draft from the most recent earlier month's targets.
@@ -163,7 +148,7 @@ function SetTargetsPage() {
         .limit(1)
         .maybeSingle();
       if (prev?.month) {
-        const [pp, pg, pgoal] = await Promise.all([
+        const [pp, pg] = await Promise.all([
           supabase
             .from("sales_target_packages")
             .select("product_id, target, line_kind, drop_in_room, push_first, sort")
@@ -174,22 +159,15 @@ function SetTargetsPage() {
             .select("group_key, label, target, owner_id, sort")
             .eq("month", prev.month)
             .order("sort"),
-          supabase
-            .from("sales_target_goals")
-            .select("goal_zar")
-            .eq("month", prev.month)
-            .maybeSingle(),
         ]);
         nextLines = (pp.data ?? []) as TargetLine[];
         nextGroups = (pg.data ?? []) as TargetGroup[];
-        nextGoal = pgoal.data ? String(pgoal.data.goal_zar ?? "") : "";
       }
     }
     setIsNew(!exists);
     setStatus(mRes.data ? (mRes.data as { status: string; published_at: string | null }) : null);
     setLines(nextLines);
     setGroups(nextGroups);
-    setGoal(nextGoal);
 
     const ids = nextLines.map((l) => l.product_id);
     const [prodRes, aliasRes] = await Promise.all([
@@ -216,8 +194,8 @@ function SetTargetsPage() {
       }),
     );
     // How many people are in each contact group right now.
-    const sizes = await supabase.rpc("sales_target_group_sizes");
-    setGroupSizes(sizes.error ? null : (sizes.data as Record<string, number>));
+    const sizes = await supabase.rpc("sales_target_group_summary", { p_month: first });
+    setGroupSizes(sizes.error ? null : (sizes.data as GroupSummary));
     setLoading(false);
   }, [month]);
 
@@ -257,11 +235,7 @@ function SetTargetsPage() {
   }, [knownMonths, thisMonth]);
 
   const publish = async () => {
-    const goalZar = Number(goal.replace(/\s/g, "").replace(",", "."));
-    if (!Number.isFinite(goalZar) || goalZar < 0) {
-      toast.error("Enter the rand goal");
-      return;
-    }
+    const goalZar = Math.round(bringsIn);
     setSaving(true);
     const first = `${month}-01`;
     try {
@@ -294,31 +268,58 @@ function SetTargetsPage() {
         );
         if (gr.error) throw gr.error;
       }
-      toast.success(`${monthLabel(month)} targets published to the team`);
+      toast.success(`${monthLabel(month)} targets saved. The team can see them now.`);
       setKnownMonths((k) => (k.includes(month) ? k : [...k, month]));
       await load();
     } catch (e) {
-      toast.error(supabaseErrorMessage(e, "Could not publish"));
+      toast.error(supabaseErrorMessage(e, "Could not save"));
     } finally {
       setSaving(false);
     }
   };
 
+  const setTarget = (productId: string, raw: string) => {
+    const v = Math.max(0, Math.floor(Number(raw.replace(/\D/g, "")) || 0));
+    setLines((ls) => ls.map((x) => (x.product_id === productId ? { ...x, target: v } : x)));
+    setDirty(true);
+  };
+  const lastMonth = history[history.length - 1];
+  const dataLine = (productId: string) =>
+    lastMonth
+      ? `${shortMonth(lastMonth.month)} ${lastMonth.sold.get(productId) ?? 0} · 3 month avg ${avgOf(productId)}`
+      : "";
+  const packageLines = lines.filter((l) => l.line_kind === "package");
+  const dropInLines = lines.filter((l) => l.line_kind === "drop_in");
+  const dropInTotal = dropInLines.reduce((sum, l) => sum + l.target, 0);
+  const dropInLastMonth = lastMonth
+    ? dropInLines.reduce((sum, l) => sum + (lastMonth.sold.get(l.product_id) ?? 0), 0)
+    : 0;
+
+  // A plain function (not a component), so typing keeps focus in the box.
+  const targetInput = (l: TargetLine) => (
+    <Input
+      inputMode="numeric"
+      value={String(l.target)}
+      onChange={(e) => setTarget(l.product_id, e.target.value)}
+      className="h-10 w-20 shrink-0 text-right text-base font-semibold"
+      aria-label={`Target for ${products.get(l.product_id)?.name ?? "package"}`}
+    />
+  );
+
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-xl">
       <PageHeader
         title="Set targets"
-        description="Directors only. The team sees package numbers, never rand. Sold = online and Longkloof desk sales, as in Reports."
-      />
-
-      {/* 1. Month and rand goal */}
-      <section className="mb-4 grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2">
-        <div className="grid gap-1">
-          <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Month
-          </label>
+        description={
+          isNew
+            ? "New month: started from last month's targets"
+            : status?.status === "published"
+              ? `Saved${status.published_at ? ` ${new Date(status.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""}. The team can see these.`
+              : "Not saved yet. The team can't see these until you save."
+        }
+        actions={
           <Select value={month} onValueChange={setMonth}>
-            <SelectTrigger className="h-11">
+            <SelectTrigger className="h-10 w-40" aria-label="Month">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -329,162 +330,127 @@ function SetTargetsPage() {
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
-            {isNew
-              ? "New month: started from last month's targets"
-              : status?.status === "published"
-                ? `Published${status.published_at ? ` ${new Date(status.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""}`
-                : "Draft, not published yet"}
-          </p>
-        </div>
-        <div className="grid gap-1">
-          <label
-            htmlFor="goal"
-            className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-          >
-            Rand goal
-          </label>
-          <Input
-            id="goal"
-            inputMode="numeric"
-            value={goal}
-            onChange={(e) => {
-              setGoal(e.target.value);
-              setDirty(true);
-            }}
-            className="h-11 text-lg font-semibold"
-            placeholder="e.g. 450000"
-          />
-        </div>
-      </section>
+        }
+      />
 
       {error ? (
         <p className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
           {error}
         </p>
       ) : loading ? (
-        <Skeleton className="h-80 w-full rounded-2xl" />
+        <Skeleton className="h-96 w-full rounded-2xl" />
       ) : lines.length === 0 ? (
         <p className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
           No packages set up for {monthLabel(month)} yet.
         </p>
       ) : (
         <>
-          {/* 2. Packages */}
-          <section className="mb-4 rounded-2xl border border-border bg-card p-4">
-            <table className="w-full text-sm">
-              <thead className="text-left text-[10px] uppercase tracking-wider text-muted-foreground">
-                <tr>
-                  <th className="py-1.5 font-medium">Package</th>
-                  {history.map((h) => (
-                    <th
-                      key={h.month}
-                      className="hidden py-1.5 text-right font-medium sm:table-cell"
-                    >
-                      Sold {shortMonth(h.month)}
-                    </th>
-                  ))}
-                  <th className="py-1.5 text-right font-medium">3-month avg</th>
-                  <th className="py-1.5 text-right font-medium">{shortMonth(month)} target</th>
-                  <th className="py-1.5 text-right font-medium">
-                    vs{" "}
-                    {history.length ? shortMonth(history[history.length - 1].month) : "last month"}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((l, i) => (
-                  <tr key={l.product_id} className="border-t border-border">
-                    <td className="py-2 pr-2 font-medium">
+          {/* Packages */}
+          <section className="mb-4 rounded-2xl border border-border bg-card px-4">
+            <ul className="divide-y divide-border">
+              {packageLines.map((l) => (
+                <li key={l.product_id} className="flex items-center justify-between gap-3 py-3">
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">
                       {products.get(l.product_id)?.name ?? "Package"}
-                    </td>
-                    {history.map((h) => (
-                      <td
-                        key={h.month}
-                        className="hidden py-2 text-right tabular-nums text-muted-foreground sm:table-cell"
-                      >
-                        {h.sold.get(l.product_id) ?? 0}
-                      </td>
-                    ))}
-                    <td className="py-2 text-right tabular-nums text-muted-foreground">
-                      {avgOf(l.product_id)}
-                    </td>
-                    <td className="py-2 pl-2 text-right">
-                      <Input
-                        inputMode="numeric"
-                        value={String(l.target)}
-                        onChange={(e) => {
-                          const v = Math.max(
-                            0,
-                            Math.floor(Number(e.target.value.replace(/\D/g, "")) || 0),
-                          );
-                          setLines((ls) => ls.map((x, j) => (j === i ? { ...x, target: v } : x)));
-                          setDirty(true);
-                        }}
-                        className="ml-auto h-10 w-20 text-right text-base font-semibold"
-                        aria-label={`Target for ${products.get(l.product_id)?.name ?? "package"}`}
-                      />
-                    </td>
-                    <td className="py-2 pl-2 text-right text-xs font-semibold tabular-nums">
-                      {changeLabel(
-                        l.target,
-                        history[history.length - 1]?.sold.get(l.product_id) ?? 0,
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="mt-3 flex items-baseline justify-between border-t border-border pt-3">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Brings in
-              </span>
-              <span className="font-display text-2xl font-bold tabular-nums">
-                {formatRand(bringsIn)}
-              </span>
-            </div>
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {dataLine(l.product_id)}
+                    </span>
+                  </span>
+                  {targetInput(l)}
+                </li>
+              ))}
+              {dropInLines.length ? (
+                <li className="py-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowDropIns((v) => !v)}
+                    className="flex w-full items-center justify-between gap-3 text-left"
+                    aria-expanded={showDropIns}
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1 text-sm font-medium">
+                        Drop ins
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 transition-transform",
+                            showDropIns && "rotate-180",
+                          )}
+                          aria-hidden
+                        />
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {lastMonth ? `${shortMonth(lastMonth.month)} ${dropInLastMonth} · ` : ""}
+                        Tap to set Mat, Reformer and Wellzone
+                      </span>
+                    </span>
+                    <span className="flex h-10 w-20 shrink-0 items-center justify-end rounded-md border border-border px-3 text-base font-semibold tabular-nums">
+                      {dropInTotal}
+                    </span>
+                  </button>
+                  {showDropIns ? (
+                    <ul className="mt-2 space-y-2 border-l-2 border-border pl-3">
+                      {dropInLines.map((l) => (
+                        <li key={l.product_id} className="flex items-center justify-between gap-3">
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm">
+                              {products.get(l.product_id)?.name ?? "Drop in"}
+                            </span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {dataLine(l.product_id)}
+                            </span>
+                          </span>
+                          {targetInput(l)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
+              ) : null}
+              <li className="flex items-baseline justify-between gap-3 py-3">
+                <span className="text-sm font-semibold">Brings in</span>
+                <span className="font-display text-xl font-bold tabular-nums">
+                  {formatRand(bringsIn)}
+                </span>
+              </li>
+            </ul>
           </section>
 
-          {/* 3. How we get there */}
-          <section className="mb-4 rounded-2xl border border-border bg-card p-4">
-            <h2 className="font-display text-base font-semibold">
-              Where the {packageTarget} sales come from
-            </h2>
-            <p className="mb-2 text-xs text-muted-foreground">
-              How many of this month&apos;s package sales should come from each group, and who
-              contacts them.
+          {/* Who to contact */}
+          <section className="mb-4 rounded-2xl border border-border bg-card px-4 pt-3">
+            <h2 className="font-display text-base font-semibold">Who to contact</h2>
+            <p className="text-xs text-muted-foreground">
+              Package sales to get from each group, and who contacts them.
             </p>
             <ul className="divide-y divide-border">
               {groups.map((g, i) => (
-                <li
-                  key={g.group_key}
-                  className="grid grid-cols-[1fr_5rem] items-center gap-2 py-2 sm:grid-cols-[1fr_5rem_12rem]"
-                >
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium">{g.label}</span>
-                    {groupSizes && groupSizes[g.group_key] != null ? (
+                <li key={g.group_key} className="grid gap-2 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">{g.label}</span>
                       <span className="block text-xs text-muted-foreground">
-                        {GROUP_SIZE_LABEL[g.group_key] ?? "In this group now"}:{" "}
-                        <span className="font-semibold text-foreground">
-                          {groupSizes[g.group_key]}
-                        </span>
+                        {groupSizes?.[g.group_key] != null
+                          ? `${groupSizes[g.group_key].people} people · `
+                          : ""}
+                        {GROUP_HELP[g.group_key] ?? ""}
                       </span>
-                    ) : null}
-                  </span>
-                  <Input
-                    inputMode="numeric"
-                    value={String(g.target)}
-                    onChange={(e) => {
-                      const v = Math.max(
-                        0,
-                        Math.floor(Number(e.target.value.replace(/\D/g, "")) || 0),
-                      );
-                      setGroups((gs) => gs.map((x, j) => (j === i ? { ...x, target: v } : x)));
-                      setDirty(true);
-                    }}
-                    className="h-10 text-right text-base font-semibold"
-                    aria-label={`Target for ${g.label}`}
-                  />
+                    </span>
+                    <Input
+                      inputMode="numeric"
+                      value={String(g.target)}
+                      onChange={(e) => {
+                        const v = Math.max(
+                          0,
+                          Math.floor(Number(e.target.value.replace(/\D/g, "")) || 0),
+                        );
+                        setGroups((gs) => gs.map((x, j) => (j === i ? { ...x, target: v } : x)));
+                        setDirty(true);
+                      }}
+                      className="h-10 w-20 shrink-0 text-right text-base font-semibold"
+                      aria-label={`Target for ${g.label}`}
+                    />
+                  </div>
                   <Select
                     value={g.owner_id ?? NO_OWNER}
                     onValueChange={(v) => {
@@ -496,17 +462,14 @@ function SetTargetsPage() {
                       setDirty(true);
                     }}
                   >
-                    <SelectTrigger
-                      className="col-span-2 h-10 sm:col-span-1"
-                      aria-label={`Owner for ${g.label}`}
-                    >
+                    <SelectTrigger className="h-9" aria-label={`Owner for ${g.label}`}>
                       <SelectValue placeholder="Owner" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={NO_OWNER}>No owner yet</SelectItem>
+                      <SelectItem value={NO_OWNER}>Owner: choose</SelectItem>
                       {staff.map((s) => (
                         <SelectItem key={s.id} value={s.id}>
-                          {s.name}
+                          Owner: {s.name}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -516,7 +479,7 @@ function SetTargetsPage() {
             </ul>
             <p
               className={cn(
-                "mt-2 border-t border-border pt-2 text-right text-sm font-semibold",
+                "border-t border-border py-3 text-right text-sm font-semibold",
                 groupsTotal === packageTarget ? "text-[#3d4f36]" : "text-orange-700",
               )}
             >
@@ -524,19 +487,18 @@ function SetTargetsPage() {
             </p>
           </section>
 
-          {/* 4. Publish */}
           <Button
             type="button"
             className="h-12 w-full gap-2 bg-[#a3b693] text-base text-white hover:bg-[#8fa67d]"
             disabled={saving}
             onClick={() => void publish()}
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            Publish to the team
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Save targets
           </Button>
           {dirty ? (
             <p className="mt-2 text-center text-xs text-muted-foreground">
-              Changes aren&apos;t saved until you publish.
+              Changes aren&apos;t saved yet.
             </p>
           ) : null}
         </>

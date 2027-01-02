@@ -1,7 +1,10 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { Flame, Users } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronRight, Lock } from "lucide-react";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { SalesGroupSheet } from "@/components/admin/SalesGroupSheet";
+import { useAuth } from "@/contexts/auth";
+import { canOpenAdminPage } from "@/lib/roleAccess";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/lib/supabase";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
@@ -12,12 +15,12 @@ import {
   monthInfo,
   monthKeyOf,
   monthLabel,
-  perDay,
   tally,
   TZ,
   weeklyTarget,
   type CountedSale,
   type DeskSingle,
+  type GroupSummary,
   type TargetGroup,
   type TargetLine,
 } from "@/lib/salesTargets";
@@ -45,6 +48,15 @@ function SalesTargetPage() {
   const [error, setError] = useState<string | null>(null);
   const [notPublished, setNotPublished] = useState(false);
   const [state, setState] = useState<Loaded | null>(null);
+  const [summary, setSummary] = useState<GroupSummary | null>(null);
+  const [openGroup, setOpenGroup] = useState<{ group_key: string; label: string } | null>(null);
+  const { profile } = useAuth();
+  const canSetTargets = canOpenAdminPage(profile, "/admin/targets");
+
+  const loadSummary = useCallback(async () => {
+    const { data } = await supabase.rpc("sales_target_group_summary", { p_month: info.first });
+    setSummary((data ?? null) as GroupSummary | null);
+  }, [info.first]);
 
   const weekStart = mondayOf(today);
   const weekEnd = civilAddDaysYmd(weekStart, 6);
@@ -145,197 +157,155 @@ function SalesTargetPage() {
         ),
         data,
       });
+      void loadSummary();
       setLoading(false);
     })();
     return () => {
       alive = false;
     };
-  }, [info.first, today, weekStart]);
+  }, [info.first, today, weekStart, loadSummary]);
 
   const calc = useMemo(() => {
     if (!state) return null;
     const { lines, aliases, data } = state;
-    const yesterday = civilAddDaysYmd(today, -1);
-    const daysLeft = Number(info.last.slice(8)) - Number(today.slice(8)) + 1;
-    const dayOfMonth = Number(today.slice(8));
-    const beforeToday = tally(lines, aliases, data, info.first, yesterday);
-    const todayT = tally(lines, aliases, data, today, today);
-    const monthT = tally(lines, aliases, data, info.first, today);
-    const weekT = tally(lines, aliases, data, weekStart, today);
+    const soldT =
+      view === "week"
+        ? tally(lines, aliases, data, weekStart, today)
+        : tally(lines, aliases, data, info.first, today);
+    const tgt = (t: number) => (view === "week" ? weeklyTarget(t, info.days) : t);
     const packages = lines.filter((l) => l.line_kind === "package");
     const dropIns = lines.filter((l) => l.line_kind === "drop_in");
-    const sum = (ls: TargetLine[], m: Map<string, number>) =>
-      ls.reduce((s, l) => s + (m.get(l.product_id) ?? 0), 0);
-    const sumT = (ls: TargetLine[]) => ls.reduce((s, l) => s + l.target, 0);
+    const sold = (ls: TargetLine[]) =>
+      ls.reduce((s, l) => s + (soldT.byProduct.get(l.product_id) ?? 0), 0);
+    const monthTotal = (ls: TargetLine[]) => ls.reduce((s, l) => s + l.target, 0);
 
-    const pkgTarget = sumT(packages);
-    const dropTarget = sumT(dropIns);
-    const sellToday = {
-      // Totals from the month totals, not by adding the rounded package numbers.
-      packagesTotal: perDay(pkgTarget, sum(packages, beforeToday.byProduct), daysLeft),
-      packagesSoldToday: sum(packages, todayT.byProduct),
-      dropIns: perDay(dropTarget, sum(dropIns, beforeToday.byProduct), daysLeft),
-      dropInsSoldToday: sum(dropIns, todayT.byProduct),
-      perPackage: packages.map((l) => ({
-        id: l.product_id,
-        need: perDay(l.target, beforeToday.byProduct.get(l.product_id) ?? 0, daysLeft),
-        soldToday: todayT.byProduct.get(l.product_id) ?? 0,
-      })),
-    };
+    const rows = packages.map((l) => ({
+      id: l.product_id,
+      sold: soldT.byProduct.get(l.product_id) ?? 0,
+      target: tgt(l.target),
+    }));
+    // Totals: round the month total once, not the sum of the rounded lines.
+    const pkg = { sold: sold(packages), target: tgt(monthTotal(packages)) };
+    const drop = { sold: sold(dropIns), target: tgt(monthTotal(dropIns)) };
 
-    const candidates = packages.filter((l) => l.push_first);
-    const push = candidates
-      .map((l) => ({
-        id: l.product_id,
-        left: Math.max(0, l.target - (monthT.byProduct.get(l.product_id) ?? 0)),
-      }))
+    // Push today: the push-first package with the most left to sell in this period.
+    const push = rows
+      .filter((r) => packages.find((l) => l.product_id === r.id)?.push_first)
+      .map((r) => ({ id: r.id, left: Math.max(0, r.target - r.sold) }))
       .sort((a, b) => b.left - a.left)[0];
 
-    // Progress: month uses days so far; week uses days so far this week (Mon–Sun).
-    const weekDayIndex =
-      Math.round(
-        (Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8)) -
-          Date.UTC(+weekStart.slice(0, 4), +weekStart.slice(5, 7) - 1, +weekStart.slice(8))) /
-          86400000,
-      ) + 1;
-    const row = (target: number, sold: number) => {
-      const t = view === "week" ? weeklyTarget(target, info.days) : target;
-      const share = view === "week" ? weekDayIndex / 7 : dayOfMonth / info.days;
-      return { target: t, sold, onTrack: sold >= Math.floor(t * share) };
-    };
-    const soldMap = view === "week" ? weekT : monthT;
-    const progress = packages.map((l) => ({
-      id: l.product_id,
-      ...row(l.target, soldMap.byProduct.get(l.product_id) ?? 0),
-    }));
-    const pkgRow = row(pkgTarget, sum(packages, soldMap.byProduct));
-    // Weekly totals: round the month total once (not the sum of rounded lines).
-    const dropRow = row(dropTarget, sum(dropIns, soldMap.byProduct));
-
-    return { sellToday, push, progress, pkgRow, dropRow, other: soldMap.other };
+    return { rows, pkg, drop, push, other: soldT.other };
   }, [state, today, info, weekStart, view]);
 
   const name = (id: string) => state?.names.get(id) ?? "Package";
+  const period = view === "week" ? "this week" : "this month";
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <PageHeader title="Sales target" description={monthLabel(month)} />
+    <div className="mx-auto max-w-4xl">
+      <PageHeader
+        title="Sales target"
+        description={monthLabel(month)}
+        actions={
+          <>
+            {(["week", "month"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setView(v)}
+                aria-pressed={view === v}
+                className={cn(
+                  "rounded-lg border px-3 py-1.5 text-sm font-semibold",
+                  view === v
+                    ? "border-foreground/40 bg-card text-foreground"
+                    : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {v === "week" ? "This week" : "This month"}
+              </button>
+            ))}
+            {canSetTargets ? (
+              <Link
+                to="/admin/targets"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm font-semibold text-muted-foreground hover:text-foreground"
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden /> Set targets
+              </Link>
+            ) : null}
+          </>
+        }
+      />
 
       {error ? (
         <p className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
           {error}
         </p>
       ) : loading ? (
-        <div className="space-y-4">
-          <Skeleton className="h-56 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-72 w-full rounded-2xl" />
+        <div className="grid gap-4 md:grid-cols-2">
+          <Skeleton className="h-32 w-full rounded-2xl" />
+          <Skeleton className="h-32 w-full rounded-2xl" />
+          <Skeleton className="h-80 w-full rounded-2xl" />
+          <Skeleton className="h-80 w-full rounded-2xl" />
         </div>
       ) : notPublished || !calc || !state ? (
         <p className="rounded-2xl border border-border bg-card p-8 text-center text-base text-muted-foreground">
           Targets for this month haven&apos;t been published yet.
         </p>
       ) : (
-        <div className="space-y-4">
-          {/* 1. Sell today */}
-          <section className="rounded-2xl border border-[#c5d4b8] bg-[#f4f7f0] p-5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#3d4f36]">
-              Sell today
+        <div className="grid gap-4 md:grid-cols-2">
+          {/* Packages sold */}
+          <section className="rounded-2xl border border-border bg-card p-5">
+            <p className="text-sm text-muted-foreground">Packages sold {period}</p>
+            <p className="mt-1 font-display text-4xl font-bold tabular-nums">
+              {calc.pkg.sold}
+              <span className="ml-1.5 text-lg font-medium text-muted-foreground">
+                of {calc.pkg.target}
+              </span>
             </p>
-            <div className="mt-1 flex items-baseline gap-3">
-              <span className="font-display text-6xl font-bold leading-none tabular-nums text-[#2f3d29]">
-                {calc.sellToday.packagesTotal}
-              </span>
-              <span className="text-sm text-[#3d4f36]">
-                packages · {calc.sellToday.packagesSoldToday} sold so far
-              </span>
-            </div>
-            <ul className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {calc.sellToday.perPackage.map((p) => (
-                <li key={p.id} className="rounded-xl bg-white/80 px-3 py-2">
-                  <p className="truncate text-xs text-muted-foreground">{name(p.id)}</p>
-                  <p className="font-display text-2xl font-bold tabular-nums">
-                    {p.need}
-                    <span className="ml-1.5 text-xs font-medium text-[#3d4f36]">
-                      {p.soldToday} sold
-                    </span>
-                  </p>
-                </li>
-              ))}
-              <li className="rounded-xl bg-white/80 px-3 py-2">
-                <p className="truncate text-xs text-muted-foreground">Drop ins</p>
-                <p className="font-display text-2xl font-bold tabular-nums">
-                  {calc.sellToday.dropIns}
-                  <span className="ml-1.5 text-xs font-medium text-[#3d4f36]">
-                    {calc.sellToday.dropInsSoldToday} sold
-                  </span>
-                </p>
-              </li>
-            </ul>
+            <Bar sold={calc.pkg.sold} target={calc.pkg.target} className="mt-3" />
           </section>
 
-          {/* 2. Push first */}
-          {calc.push ? (
-            <section className="flex items-center gap-4 rounded-2xl border border-orange-200 bg-orange-50 p-4">
-              <Flame className="h-8 w-8 shrink-0 text-orange-600" aria-hidden />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">
-                  Push first
+          {/* Push today */}
+          <section className="rounded-2xl border-2 border-[#a3b693] bg-card p-5">
+            <p className="text-sm text-muted-foreground">Push today</p>
+            {calc.push ? (
+              <>
+                <p className="mt-1 truncate font-display text-2xl font-bold">
+                  {name(calc.push.id)}
                 </p>
-                <p className="truncate font-display text-xl font-bold">{name(calc.push.id)}</p>
-                <p className="text-sm text-orange-900">{calc.push.left} left to sell this month</p>
-              </div>
-            </section>
-          ) : null}
+                <p className="text-sm">
+                  {calc.push.left === 0
+                    ? `Target hit ${period}`
+                    : `${calc.push.left} to go ${period}`}
+                </p>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-muted-foreground">No push package set.</p>
+            )}
+          </section>
 
-          {/* 3. Progress */}
-          <section className="rounded-2xl border border-border bg-card p-4">
-            <div className="mb-3 inline-flex rounded-full bg-muted p-1">
-              {(["week", "month"] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setView(v)}
-                  className={cn(
-                    "rounded-full px-4 py-1.5 text-sm font-semibold",
-                    view === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
-                  )}
-                  aria-pressed={view === v}
-                >
-                  {v === "week" ? "This week" : "This month"}
-                </button>
-              ))}
-            </div>
+          {/* What to sell */}
+          <section className="rounded-2xl border border-border bg-card p-5">
+            <h2 className="mb-3 font-display text-base font-semibold">What to sell</h2>
             <ul className="space-y-3">
-              {calc.progress.map((p) => (
-                <ProgressRow
-                  key={p.id}
-                  label={name(p.id)}
-                  sold={p.sold}
-                  target={p.target}
-                  onTrack={p.onTrack}
-                />
+              {calc.rows.map((r) => (
+                <li key={r.id}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-sm font-medium">{name(r.id)}</span>
+                    <span className="shrink-0 text-sm font-semibold tabular-nums">
+                      {r.sold} / {r.target}
+                    </span>
+                  </div>
+                  <Bar sold={r.sold} target={r.target} className="mt-1.5" />
+                </li>
               ))}
-              <li className="border-t border-border pt-3">
-                <ProgressRow
-                  label="Packages total"
-                  sold={calc.pkgRow.sold}
-                  target={calc.pkgRow.target}
-                  onTrack={calc.pkgRow.onTrack}
-                  bold
-                />
-              </li>
-              <li>
-                <ProgressRow
-                  label="Drop ins"
-                  sold={calc.dropRow.sold}
-                  target={calc.dropRow.target}
-                  onTrack={calc.dropRow.onTrack}
-                  bold
-                />
+              <li className="flex items-baseline justify-between gap-3 border-t border-border pt-3">
+                <span className="text-sm font-medium">Drop ins</span>
+                <span className="text-sm font-semibold tabular-nums">
+                  {calc.drop.sold} / {calc.drop.target}
+                </span>
               </li>
               {calc.other > 0 ? (
-                <li className="flex items-center justify-between text-sm text-muted-foreground">
+                <li className="flex items-baseline justify-between gap-3 text-sm text-muted-foreground">
                   <span>Other packages sold</span>
                   <span className="font-semibold tabular-nums text-foreground">{calc.other}</span>
                 </li>
@@ -343,27 +313,34 @@ function SalesTargetPage() {
             </ul>
           </section>
 
-          {/* 5. Who to contact */}
-          <section className="rounded-2xl border border-border bg-card p-4">
-            <h2 className="mb-2 flex items-center gap-2 font-display text-base font-semibold">
-              <Users className="h-4 w-4" aria-hidden /> Who to contact
-            </h2>
-            <p className="-mt-1 mb-2 text-xs text-muted-foreground">
-              Sales to get from each group, and who&apos;s contacting them.
+          {/* Who to contact */}
+          <section className="rounded-2xl border border-border bg-card p-5">
+            <h2 className="font-display text-base font-semibold">Who to contact</h2>
+            <p className="mb-1 text-xs text-muted-foreground">
+              Bought this month after we contacted them
             </p>
             {state.groups.length === 0 ? (
               <p className="text-sm text-muted-foreground">No groups set for this month.</p>
             ) : (
               <ul className="divide-y divide-border">
                 {state.groups.map((g) => (
-                  <li key={g.group_key} className="flex items-center justify-between gap-3 py-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{g.label}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {g.ownerName ?? "No owner yet"}
-                      </p>
-                    </div>
-                    <span className="font-display text-2xl font-bold tabular-nums">{g.target}</span>
+                  <li key={g.group_key}>
+                    <button
+                      type="button"
+                      onClick={() => setOpenGroup({ group_key: g.group_key, label: g.label })}
+                      className="flex w-full items-center justify-between gap-3 py-3 text-left"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium">{g.label}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          Owner: {g.ownerName ?? "not set yet"}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 text-sm font-semibold tabular-nums">
+                        {summary?.[g.group_key]?.counted ?? 0} / {g.target}
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -371,49 +348,22 @@ function SalesTargetPage() {
           </section>
         </div>
       )}
+
+      <SalesGroupSheet
+        month={info.first}
+        group={openGroup}
+        onClose={() => setOpenGroup(null)}
+        onChanged={() => void loadSummary()}
+      />
     </div>
   );
 }
 
-function ProgressRow({
-  label,
-  sold,
-  target,
-  onTrack,
-  bold,
-}: {
-  label: string;
-  sold: number;
-  target: number;
-  onTrack: boolean;
-  bold?: boolean;
-}) {
+function Bar({ sold, target, className }: { sold: number; target: number; className?: string }) {
   const pct = target > 0 ? Math.min(100, Math.round((sold / target) * 100)) : sold > 0 ? 100 : 0;
   return (
-    <div>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className={cn("truncate text-sm", bold ? "font-bold" : "font-medium")}>{label}</span>
-        <span className="flex shrink-0 items-baseline gap-2">
-          <span className="font-display text-lg font-bold tabular-nums">
-            {sold}
-            <span className="text-sm font-medium text-muted-foreground"> / {target}</span>
-          </span>
-          <span
-            className={cn(
-              "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
-              onTrack ? "bg-[#e8efe3] text-[#3d4f36]" : "bg-orange-100 text-orange-800",
-            )}
-          >
-            {onTrack ? "On track" : "Behind"}
-          </span>
-        </span>
-      </div>
-      <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
-        <div
-          className={cn("h-full rounded-full", onTrack ? "bg-[#7d9268]" : "bg-orange-400")}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+    <div className={cn("h-2 overflow-hidden rounded-full bg-muted", className)}>
+      <div className="h-full rounded-full bg-[#a3b693]" style={{ width: `${pct}%` }} />
     </div>
   );
 }
