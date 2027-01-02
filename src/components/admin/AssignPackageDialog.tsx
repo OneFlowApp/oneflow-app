@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/contexts/auth";
 import { notifyBothStudios } from "@/lib/notifyBothStudios";
 import { formatStudioDateOnly } from "@/lib/timezone";
 import { supabaseErrorMessage } from "@/lib/supabaseErrors";
@@ -292,6 +293,10 @@ export function AssignPackageDialog({
   const [payWhere, setPayWhere] = useState<PayWhere>("none");
   const [payAmount, setPayAmount] = useState("");
   const [payRef, setPayRef] = useState("");
+  /** Who made a Longkloof desk sale (for Sales target). Starts as whoever is signed in. */
+  const { user } = useAuth();
+  const [soldBy, setSoldBy] = useState<string>("");
+  const [salesStaff, setSalesStaff] = useState<{ id: string; name: string }[]>([]);
   const [withBothStudios, setWithBothStudios] = useState(false);
   /** The both-studios upgrade is a separate payment from the pass itself. */
   const [upgradeWhere, setUpgradeWhere] = useState<PayWhere>("studio");
@@ -347,6 +352,7 @@ export function AssignPackageDialog({
     setPayWhere("none");
     setPayAmount("");
     setPayRef("");
+    setSoldBy(user?.id ?? "");
     setWithBothStudios(false);
     setUpgradeWhere("studio");
     setUpgradeAmount("");
@@ -360,7 +366,29 @@ export function AssignPackageDialog({
     setCustomGroupIds([]);
     setSaveAsProduct(false);
     setConfirmOpen(false);
-  }, []);
+  }, [user?.id]);
+
+  // Everyone who can make a sale, guides included, for "Sold by".
+  useEffect(() => {
+    if (!open) return;
+    setSoldBy((v) => v || user?.id || "");
+    const roles = "director,management,marketing,front_desk,guide,boh";
+    void supabase
+      .from("profiles")
+      .select("id, first_name, last_name")
+      .or(`role.in.(${roles}),secondary_roles.ov.{${roles}}`)
+      .order("first_name")
+      .then(({ data }) =>
+        setSalesStaff(
+          (
+            (data ?? []) as { id: string; first_name: string | null; last_name: string | null }[]
+          ).map((p) => ({
+            id: p.id,
+            name: [p.first_name, p.last_name].filter(Boolean).join(" ").trim() || "Staff",
+          })),
+        ),
+      );
+  }, [open, user?.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -846,6 +874,7 @@ export function AssignPackageDialog({
       const creditRows = [...baseCreditRows, ...extraCreditRows].map((r, i) => ({
         ...r,
         yoco_payment_id: PAY_WHERE_ID[payWhere],
+        sold_by: payWhere === "studio" ? soldBy || user?.id || null : null,
         // The upgrade RPC below switches on both studios when it's paid separately.
         access_scope: bothStudios && !recordUpgrade ? "open_access" : "longkloof",
         ...(i === 0 && payWhere !== "none"
@@ -1418,6 +1447,27 @@ export function AssignPackageDialog({
                           }
                         />
                       </div>
+                    </div>
+                  ) : null}
+                  {payWhere === "studio" ? (
+                    <div className="grid gap-1">
+                      <Label>Sold by</Label>
+                      <Select value={soldBy} onValueChange={setSoldBy}>
+                        <SelectTrigger aria-label="Sold by">
+                          <SelectValue placeholder="Who made this sale?" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {salesStaff.map((st) => (
+                            <SelectItem key={st.id} value={st.id}>
+                              {st.name}
+                              {st.id === user?.id ? " (you)" : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">
+                        Change this if someone else made the sale.
+                      </p>
                     </div>
                   ) : null}
                   {selectedProduct?.access_scope === "open_access" ? (

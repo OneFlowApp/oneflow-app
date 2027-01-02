@@ -186,14 +186,56 @@ export function weeklyTarget(monthTarget: number, daysInMonth: number): number {
   return Math.round((monthTarget * 7) / daysInMonth);
 }
 
-/** Who is in each contact group (shown under the group name). */
+/** Who is in each contact group, in one line (shown under the group name). */
 export const GROUP_HELP: Record<string, string> = {
-  drop_in_clients: "Bought a drop in in the 60 days before the 1st, no package on the 1st",
-  never_came: "Signed up before the 1st, never booked a class",
-  stopped_coming: "No visit in the 30 days before the 1st, no package on the 1st",
-  new_signups: "Signed up this month",
-  members_friends: "Invited to a class by a member this month, no package",
+  drop_in_clients: "Bought a drop in in the last 60 days and has no package",
+  never_came: "Signed up before this month and has never been to a class",
+  stopped_coming: "Has been before, but not in the last 30 days, and has no package",
+  new_signups: "Created an app account this month",
+  members_friends: "Invited to a class by a member this month",
 };
+
+/** Who is in each group, step by step (Set targets → tap a group). */
+export const GROUP_STEPS: Record<string, string[]> = {
+  drop_in_clients: [
+    "Bought a single class (drop in), online or at the Longkloof desk, in the last 60 days.",
+    "Had no package at the time.",
+    "Checked on the 1st and again every day, so new drop in clients join during the month.",
+    "The aim: move them onto a package.",
+  ],
+  never_came: [
+    "Created an account in the app before this month and finished their profile.",
+    "Has never attended a class and never bought a pass. The free first class doesn't count as a pass.",
+    "The aim: get them to their first class, then onto a package.",
+  ],
+  stopped_coming: [
+    "Has attended at least one class before.",
+    "Hasn't attended a class in the last 30 days.",
+    "Has no package.",
+    "Checked on the 1st and again every day, so someone whose last visit passes 30 days mid-month joins.",
+  ],
+  new_signups: [
+    "A sign-up is someone who creates an account in the One Flow app this month and finishes their profile (name, phone and birthday).",
+    "Staff accounts don't count.",
+    "Starts at 0 on the 1st and grows as people sign up.",
+  ],
+  members_friends: [
+    "A member invites a friend to a class in the app this month.",
+    "The friend already has an app account (that's how the invite reaches them).",
+    "Left out if the friend declined, the invite was cancelled, or they already had a package.",
+    "Starts at 0 on the 1st and grows as members invite friends.",
+  ],
+};
+
+/** How sales are counted and credited (Set targets → How targets work). */
+export const HOW_TARGETS_WORK: string[] = [
+  "Set how many of each package to sell this month. The grey line shows what sold last month and the 3-month average.",
+  "Brings in adds up what those sales are worth. The team never sees rand.",
+  "Split the package total across the five groups below and give each group an owner.",
+  "Press Save targets. The team sees the numbers on Sales target straight away.",
+  "During the month the team taps a group, contacts people and taps Contacted.",
+  "Every package sale from a group counts towards its number. A desk sale is credited to whoever is chosen in 'Sold by' when loading the package. An online sale within 7 days of a Contacted tap is credited to whoever contacted them. Any other online sale shows as Online.",
+];
 
 /** What to say when contacting someone in the group. */
 export const GROUP_SCRIPT: Record<string, string> = {
@@ -206,7 +248,7 @@ export const GROUP_SCRIPT: Record<string, string> = {
     "Say: your friend loves their classes here. Want to join them for one this week?",
 };
 
-/** A sale counts for a group when they were marked Contacted and bought within this many days. */
+/** An online sale is credited to whoever marked them Contacted within this many days before. */
 export const CONTACT_CREDIT_DAYS = 7;
 
 export type GroupPerson = {
@@ -220,10 +262,13 @@ export type GroupPerson = {
   contacted_at: string | null;
   bought_name: string | null;
   bought_at: string | null;
+  sold_online: boolean | null;
+  /** Who gets the sale: a staff name, or "Online". */
+  credit_name: string | null;
   counts: boolean;
 };
 
-export type GroupSummary = Record<string, { people: number; counted: number }>;
+export type GroupSummary = Record<string, { people: number; counted: number; online: number }>;
 
 /** Not contacted first (most recent visit first), then contacted, then bought. */
 export function sortGroupPeople(people: GroupPerson[]): GroupPerson[] {

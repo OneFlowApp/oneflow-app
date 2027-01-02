@@ -167,6 +167,8 @@ describe("sortGroupPeople", () => {
       contacted_by_name: null,
       contacted_by: null,
       bought_name: null,
+      sold_online: null,
+      credit_name: null,
       counts: false,
     };
     const out = sortGroupPeople([

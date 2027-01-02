@@ -317,7 +317,7 @@ function SalesTargetPage() {
           <section className="rounded-2xl border border-border bg-card p-5">
             <h2 className="font-display text-base font-semibold">Who to contact</h2>
             <p className="mb-1 text-xs text-muted-foreground">
-              Bought this month after we contacted them
+              Package sales from each group this month, online and by the team
             </p>
             {state.groups.length === 0 ? (
               <p className="text-sm text-muted-foreground">No groups set for this month.</p>
@@ -334,6 +334,9 @@ function SalesTargetPage() {
                         <span className="block truncate text-sm font-medium">{g.label}</span>
                         <span className="block truncate text-xs text-muted-foreground">
                           Owner: {g.ownerName ?? "not set yet"}
+                          {summary?.[g.group_key]?.online
+                            ? ` · ${summary[g.group_key].online} online`
+                            : ""}
                         </span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1 text-sm font-semibold tabular-nums">

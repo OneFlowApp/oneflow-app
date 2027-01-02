@@ -25,6 +25,8 @@ import {
   monthKeyOf,
   monthLabel,
   GROUP_HELP,
+  GROUP_STEPS,
+  HOW_TARGETS_WORK,
   tally,
   TZ,
   type GroupSummary,
@@ -73,7 +75,10 @@ function SetTargetsPage() {
   // Sold in each of the last three months (oldest first), for the data columns.
   const [history, setHistory] = useState<{ month: string; sold: Map<string, number> }[]>([]);
   const [groupSizes, setGroupSizes] = useState<GroupSummary | null>(null);
+  const [lastGroupSizes, setLastGroupSizes] = useState<GroupSummary | null>(null);
   const [showDropIns, setShowDropIns] = useState(false);
+  const [showHow, setShowHow] = useState(false);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
 
   // Months already in the database, so the picker can offer them.
@@ -194,8 +199,13 @@ function SetTargetsPage() {
       }),
     );
     // How many people are in each contact group right now.
-    const sizes = await supabase.rpc("sales_target_group_summary", { p_month: first });
+    // People in each group and package sales from them: this month so far, and last month.
+    const [sizes, lastSizes] = await Promise.all([
+      supabase.rpc("sales_target_group_summary", { p_month: first }),
+      supabase.rpc("sales_target_group_summary", { p_month: `${addMonths(month, -1)}-01` }),
+    ]);
     setGroupSizes(sizes.error ? null : (sizes.data as GroupSummary));
+    setLastGroupSizes(lastSizes.error ? null : (lastSizes.data as GroupSummary));
     setLoading(false);
   }, [month]);
 
@@ -284,6 +294,9 @@ function SetTargetsPage() {
     setDirty(true);
   };
   const lastMonth = history[history.length - 1];
+  const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "—");
+  const lastLabel = monthLabel(addMonths(month, -1)).split(" ")[0];
+  const thisLabel = monthLabel(month).split(" ")[0];
   const dataLine = (productId: string) =>
     lastMonth
       ? `${shortMonth(lastMonth.month)} ${lastMonth.sold.get(productId) ?? 0} · 3 month avg ${avgOf(productId)}`
@@ -345,6 +358,29 @@ function SetTargetsPage() {
         </p>
       ) : (
         <>
+          {/* How targets work */}
+          <section className="mb-4 rounded-2xl border border-border bg-card px-4 py-3">
+            <button
+              type="button"
+              onClick={() => setShowHow((v) => !v)}
+              className="flex w-full items-center justify-between text-left text-sm font-semibold"
+              aria-expanded={showHow}
+            >
+              How targets work
+              <ChevronDown
+                className={cn("h-4 w-4 transition-transform", showHow && "rotate-180")}
+                aria-hidden
+              />
+            </button>
+            {showHow ? (
+              <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
+                {HOW_TARGETS_WORK.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ol>
+            ) : null}
+          </section>
+
           {/* Packages */}
           <section className="mb-4 rounded-2xl border border-border bg-card px-4">
             <ul className="divide-y divide-border">
@@ -427,15 +463,29 @@ function SetTargetsPage() {
               {groups.map((g, i) => (
                 <li key={g.group_key} className="grid gap-2 py-3">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium">{g.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => setOpenGroup((k) => (k === g.group_key ? null : g.group_key))}
+                      className="min-w-0 text-left"
+                      aria-expanded={openGroup === g.group_key}
+                    >
+                      <span className="flex items-center gap-1 text-sm font-medium">
+                        {g.label}
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 shrink-0 transition-transform",
+                            openGroup === g.group_key && "rotate-180",
+                          )}
+                          aria-hidden
+                        />
+                      </span>
                       <span className="block text-xs text-muted-foreground">
                         {groupSizes?.[g.group_key] != null
                           ? `${groupSizes[g.group_key].people} people · `
                           : ""}
                         {GROUP_HELP[g.group_key] ?? ""}
                       </span>
-                    </span>
+                    </button>
                     <Input
                       inputMode="numeric"
                       value={String(g.target)}
@@ -451,6 +501,44 @@ function SetTargetsPage() {
                       aria-label={`Target for ${g.label}`}
                     />
                   </div>
+                  {openGroup === g.group_key ? (
+                    <div className="rounded-xl bg-muted/50 p-3 text-xs">
+                      <p className="font-semibold">Who&apos;s in this group</p>
+                      <ol className="mt-1 list-decimal space-y-1 pl-4 text-muted-foreground">
+                        {(GROUP_STEPS[g.group_key] ?? []).map((t) => (
+                          <li key={t}>{t}</li>
+                        ))}
+                      </ol>
+                      <p className="mt-3 font-semibold">The numbers</p>
+                      <ol className="mt-1 list-decimal space-y-1 pl-4 text-muted-foreground">
+                        {lastGroupSizes?.[g.group_key] ? (
+                          <li>
+                            {lastLabel}: {lastGroupSizes[g.group_key].people} people,{" "}
+                            {lastGroupSizes[g.group_key].counted} bought a package (
+                            {pct(
+                              lastGroupSizes[g.group_key].counted,
+                              lastGroupSizes[g.group_key].people,
+                            )}
+                            ).
+                          </li>
+                        ) : null}
+                        {groupSizes?.[g.group_key] ? (
+                          <li>
+                            {thisLabel} so far: {groupSizes[g.group_key].people} people,{" "}
+                            {groupSizes[g.group_key].counted} bought (
+                            {groupSizes[g.group_key].online} online).
+                          </li>
+                        ) : null}
+                        {groupSizes?.[g.group_key] ? (
+                          <li>
+                            A target of {g.target} means{" "}
+                            {pct(g.target, groupSizes[g.group_key].people)} of the people in it
+                            today buy a package.
+                          </li>
+                        ) : null}
+                      </ol>
+                    </div>
+                  ) : null}
                   <Select
                     value={g.owner_id ?? NO_OWNER}
                     onValueChange={(v) => {

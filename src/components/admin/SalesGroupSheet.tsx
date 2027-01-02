@@ -143,17 +143,11 @@ export function SalesGroupSheet({ month, group, onClose, onChanged }: Props) {
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       {p.bought_at ? (
-                        <span
-                          className={cn(
-                            "rounded-lg border px-2.5 py-1.5 text-xs font-semibold",
-                            p.counts
-                              ? "border-[#c5d4b8] bg-[#f4f7f0] text-[#3d4f36]"
-                              : "border-border text-muted-foreground",
-                          )}
-                        >
-                          {p.counts
-                            ? `Bought ${p.bought_name ?? "a package"}`
-                            : "Bought on their own"}
+                        <span className="rounded-lg border border-[#c5d4b8] bg-[#f4f7f0] px-2.5 py-1.5 text-right text-xs font-semibold text-[#3d4f36]">
+                          Bought {p.bought_name ?? "a package"}
+                          <span className="block text-[10px] font-medium">
+                            {p.credit_name === "Online" ? "Online" : `Sold by ${p.credit_name}`}
+                          </span>
                         </span>
                       ) : (
                         <>
