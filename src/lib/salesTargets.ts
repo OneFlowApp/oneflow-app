@@ -189,7 +189,7 @@ export function weeklyTarget(monthTarget: number, daysInMonth: number): number {
 /** Who is in each contact group, in one line (shown under the group name). */
 export const GROUP_HELP: Record<string, string> = {
   free_class_guests: "Came to their free first class recently and hasn't bought a package",
-  drop_in_clients: "Bought a drop in in the last 60 days and has no package",
+  drop_in_clients: "Bought a drop in in the last 60 days and has no package (not free class guests)",
   never_came: "Signed up before this month and has never been to a class",
   stopped_coming: "Has been before, but not in the last 30 days, and has no package",
   new_signups: "Created an app account this month, not been to a class yet",

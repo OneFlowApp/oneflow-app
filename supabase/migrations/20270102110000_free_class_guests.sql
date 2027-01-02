@@ -2,7 +2,7 @@
 -- 1. Came to their free first class in the last 45 days (or this month) and has no package.
 -- 2. New signups now means signed up this month and not been to a class yet: after the free
 --    class they move to First free class guests, so a sale isn't counted twice.
--- 3. Stopped coming leaves out free class guests for the same reason.
+-- 3. Stopped coming and Drop in clients leave out free class guests for the same reason.
 -- 4. Added to January at the top of the list, target 0 for now (set it on Set targets).
 
 create or replace function public._sales_target_members(p_month date)
@@ -86,6 +86,7 @@ as $$
   select distinct 'drop_in_clients', d.profile_id
   from drop_in_at d join members m on m.id = d.profile_id
   where not exists (select 1 from active_at a where a.ref = d.ref and a.profile_id = d.profile_id)
+    and d.profile_id not in (select fg.profile_id from free_guests fg)
   union all
   select 'never_came', m.id from members m, b
   where m.created_at < b.m_start
