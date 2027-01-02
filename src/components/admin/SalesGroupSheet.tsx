@@ -3,6 +3,19 @@ import { Check, Loader2, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  fillTemplate,
+  FREE_CLASS_TEMPLATES,
+  packageForClassType,
+  whenLabel,
+} from "@/lib/whatsappTemplates";
 import { useAuth } from "@/contexts/auth";
 import { hasRole } from "@/lib/roleAccess";
 import { supabase } from "@/lib/supabase";
@@ -65,8 +78,14 @@ export function SalesGroupSheet({ month, group, onClose, onChanged }: Props) {
 
   const toggle = async (p: GroupPerson) => {
     if (!group || !user) return;
+    await setContacted(p, !p.contacted_at);
+  };
+
+  const setContacted = async (p: GroupPerson, on: boolean) => {
+    if (!group || !user) return;
+    if (on === Boolean(p.contacted_at)) return;
     setBusy(p.profile_id);
-    const res = p.contacted_at
+    const res = !on
       ? await supabase
           .from("sales_target_contacts")
           .delete()
@@ -88,7 +107,37 @@ export function SalesGroupSheet({ month, group, onClose, onChanged }: Props) {
     onChanged();
   };
 
+  const isFreeClass = group?.group_key === "free_class_guests";
+  const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: TZ });
+  const isToDo = (p: GroupPerson) =>
+    !p.contacted_at &&
+    !p.bought_at &&
+    Boolean(p.free_class_at) &&
+    new Date(p.free_class_at as string).toLocaleDateString("en-CA", { timeZone: TZ }) < todayKey;
+  const toDo = isFreeClass && people ? people.filter(isToDo).length : 0;
+
+  const classPhrase = (p: GroupPerson) => {
+    const guide = p.free_class_guide?.split(" ")[0] ?? null;
+    const cls = p.free_class_name ?? "class";
+    return guide ? `${guide}'s ${cls}` : cls;
+  };
+
+  const sendTemplate = (p: GroupPerson, text: string, wa: string) => {
+    const msg = fillTemplate(text, {
+      first: p.full_name?.split(" ")[0] ?? "there",
+      guide: p.free_class_guide?.split(" ")[0] ?? "our guide",
+      cls: p.free_class_name ?? "class",
+      when: whenLabel(p.free_class_at ?? null),
+      pkg: packageForClassType(p.free_class_type ?? p.free_class_name),
+    });
+    window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, "_blank", "noreferrer");
+    // Sending the message is the contact, so it comes off today's list.
+    void setContacted(p, true);
+  };
+
   const subline = (p: GroupPerson) => {
+    if (isFreeClass && !p.contacted_at && p.free_class_at)
+      return `Free class: ${classPhrase(p)}, ${whenLabel(p.free_class_at)}`;
     if (p.contacted_at) return `Contacted by ${p.contacted_by_name ?? "staff"}`;
     if (p.last_visit_at) return `Last visit ${daysAgo(p.last_visit_at)}`;
     if (group?.group_key === "new_signups" && p.signed_up_at)
@@ -111,7 +160,20 @@ export function SalesGroupSheet({ month, group, onClose, onChanged }: Props) {
           {group ? (
             <>
               <p className="text-xs text-muted-foreground">{GROUP_HELP[group.group_key]}</p>
-              <p className="mt-1 text-sm text-foreground">{GROUP_SCRIPT[group.group_key]}</p>
+              {isFreeClass && people ? (
+                <p
+                  className={cn(
+                    "mt-2 rounded-lg px-3 py-2 text-sm font-semibold",
+                    toDo > 0 ? "bg-orange-50 text-orange-800" : "bg-[#f4f7f0] text-[#3d4f36]",
+                  )}
+                >
+                  {toDo > 0
+                    ? `To do today: ${toDo} to WhatsApp`
+                    : "All done for today. Everyone has been contacted."}
+                </p>
+              ) : (
+                <p className="mt-1 text-sm text-foreground">{GROUP_SCRIPT[group.group_key]}</p>
+              )}
             </>
           ) : null}
         </SheetHeader>
@@ -151,7 +213,31 @@ export function SalesGroupSheet({ month, group, onClose, onChanged }: Props) {
                         </span>
                       ) : (
                         <>
-                          {!p.contacted_at && wa ? (
+                          {!p.contacted_at && wa && isFreeClass ? (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold hover:bg-muted"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" aria-hidden /> WhatsApp
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-56">
+                                <DropdownMenuLabel className="text-xs">
+                                  Pick a message
+                                </DropdownMenuLabel>
+                                {FREE_CLASS_TEMPLATES.map((t) => (
+                                  <DropdownMenuItem
+                                    key={t.key}
+                                    onSelect={() => sendTemplate(p, t.text, wa)}
+                                  >
+                                    {t.label}
+                                  </DropdownMenuItem>
+                                ))}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          ) : !p.contacted_at && wa ? (
                             <a
                               href={`https://wa.me/${wa}`}
                               target="_blank"

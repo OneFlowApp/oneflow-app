@@ -3,7 +3,8 @@
 -- 2. New signups now means signed up this month and not been to a class yet: after the free
 --    class they move to First free class guests, so a sale isn't counted twice.
 -- 3. Stopped coming and Drop in clients leave out free class guests for the same reason.
--- 4. Added to January at the top of the list, target 0 for now (set it on Set targets).
+-- 4. The group list also gives each person's free class (when, class, guide) for WhatsApp.
+-- 5. Added to January at the top of the list, target 0 for now (set it on Set targets).
 
 create or replace function public._sales_target_members(p_month date)
 returns table (group_key text, profile_id uuid)
@@ -112,6 +113,140 @@ as $$
 $$;
 
 revoke all on function public._sales_target_members(date) from public, anon, authenticated;
+
+drop function if exists public.sales_target_group_people(date, text);
+
+create function public.sales_target_group_people(p_month date, p_group text)
+returns table (
+  profile_id uuid,
+  full_name text,
+  phone text,
+  signed_up_at timestamptz,
+  last_visit_at timestamptz,
+  contacted_by_name text,
+  contacted_by uuid,
+  contacted_at timestamptz,
+  bought_name text,
+  bought_at timestamptz,
+  sold_online boolean,
+  credit_name text,
+  counts boolean,
+  free_class_at timestamptz,
+  free_class_name text,
+  free_class_guide text,
+  free_class_type text
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+#variable_conflict use_column
+begin
+  if not public.has_any_role(array['director', 'management']) then
+    raise exception 'Directors and management only';
+  end if;
+
+  return query
+  with bounds as (
+    select (p_month::timestamp at time zone 'Africa/Johannesburg') as m_start,
+           ((p_month + interval '1 month')::timestamp at time zone 'Africa/Johannesburg') as m_end
+  ),
+  people as (
+    select distinct m.profile_id from public._sales_target_members(p_month) m where m.group_key = p_group
+  ),
+  target_month as (
+    -- Package lines for this month; a month with none yet (e.g. last month) uses the latest set.
+    select coalesce(
+      (select max(month) from public.sales_target_packages where month <= p_month),
+      (select min(month) from public.sales_target_packages)
+    ) as m
+  ),
+  pkg_ids as (
+    select stp.product_id from public.sales_target_packages stp, target_month t
+    where stp.month = t.m and stp.line_kind = 'package'
+    union
+    select a.alias_product_id from public.sales_target_product_aliases a
+    join public.sales_target_packages stp on stp.product_id = a.product_id, target_month t
+    where stp.month = t.m and stp.line_kind = 'package'
+  ),
+  -- First package sale this month: online Yoco (day paid) or Longkloof desk (day recorded).
+  sales as (
+    select distinct on (uc.profile_id) uc.profile_id,
+           coalesce(a.product_id, uc.product_id) as product_id,
+           (uc.yoco_payment_id <> 'manual_studio') as online,
+           uc.sold_by,
+           case when uc.yoco_payment_id = 'manual_studio' then uc.created_at else uc.purchased_at end as sold_at
+    from public.user_credits uc
+    left join public.sales_target_product_aliases a on a.alias_product_id = uc.product_id, bounds b
+    where uc.refunded_at is null
+      and uc.profile_id in (select pp.profile_id from people pp)
+      and uc.product_id in (select pk.product_id from pkg_ids pk)
+      and uc.yoco_payment_id is not null
+      and uc.yoco_payment_id not in ('yoco_checkout', 'manual_assignment', 'free_intro', 'manual_component',
+                                     'manual_green_point', 'manual_gift_voucher', 'welcome_comp', 'comp_wellzone')
+      and (case when uc.yoco_payment_id = 'manual_studio' then uc.created_at else uc.purchased_at end) >= b.m_start
+      and (case when uc.yoco_payment_id = 'manual_studio' then uc.created_at else uc.purchased_at end) < b.m_end
+    order by uc.profile_id, sold_at
+  ),
+  visits as (
+    select bk.profile_id, max(c.starts_at) as last_at
+    from public.bookings bk join public.classes c on c.id = bk.class_id
+    where bk.status::text = 'attended' and c.starts_at <= now()
+      and bk.profile_id in (select pp.profile_id from people pp)
+    group by bk.profile_id
+  )
+  select p.id,
+         nullif(trim(concat_ws(' ', p.first_name, p.last_name)), ''),
+         p.phone,
+         p.created_at,
+         v.last_at,
+         nullif(trim(concat_ws(' ', cb.first_name, cb.last_name)), ''),
+         c.contacted_by,
+         c.contacted_at,
+         pr.name,
+         s.sold_at,
+         s.online,
+         case
+           when s.sold_at is null then null
+           when not s.online then coalesce(nullif(trim(concat_ws(' ', sb.first_name, sb.last_name)), ''), 'Desk')
+           when c.contacted_at is not null
+                and (s.sold_at at time zone 'Africa/Johannesburg')::date
+                    between (c.contacted_at at time zone 'Africa/Johannesburg')::date
+                        and (c.contacted_at at time zone 'Africa/Johannesburg')::date + 7
+             then coalesce(nullif(trim(concat_ws(' ', cb.first_name, cb.last_name)), ''), 'Team')
+           else 'Online'
+         end,
+         s.sold_at is not null,
+         fcl.starts_at,
+         fcl.name,
+         fcl.guide_name,
+         fcl.class_type
+  from people pp
+  join public.profiles p on p.id = pp.profile_id
+  left join visits v on v.profile_id = p.id
+  left join public.sales_target_contacts c
+    on c.month = p_month and c.group_key = p_group and c.profile_id = p.id
+  left join public.profiles cb on cb.id = c.contacted_by
+  left join sales s on s.profile_id = p.id
+  left join public.profiles sb on sb.id = s.sold_by
+  left join public.products pr on pr.id = s.product_id
+  -- Their free first class, for the WhatsApp message ("Jeanae's Reformer class yesterday").
+  left join lateral (
+    select c2.starts_at, nullif(trim(c2.name), '') as name, nullif(trim(c2.guide_name), '') as guide_name,
+           c2.class_type::text as class_type
+    from public.bookings b2
+    join public.user_credits uc2 on uc2.id = b2.credit_id and uc2.yoco_payment_id = 'welcome_comp'
+    join public.classes c2 on c2.id = b2.class_id
+    where b2.profile_id = p.id and b2.status::text = 'attended'
+    order by c2.starts_at desc
+    limit 1
+  ) fcl on true;
+end;
+$$;
+
+revoke all on function public.sales_target_group_people(date, text) from public, anon;
+grant execute on function public.sales_target_group_people(date, text) to authenticated;
 
 create or replace function public.sales_target_group_summary(p_month date)
 returns jsonb
