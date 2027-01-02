@@ -327,13 +327,17 @@ export function analyseTargets(input: {
   const name = (id: string) => names.get(id) ?? "Package";
   const notes: string[] = [];
 
-  const monthRevenue = history.map((h) => ({
+  const monthRevenueAll = history.map((h) => ({
     month: h.month,
     zar: lines.reduce((s, l) => s + (h.sold.get(l.product_id) ?? 0) * price(l.product_id), 0),
   }));
-  const n = Math.max(1, history.length);
-  const avgOf = (id: string) => history.reduce((s, h) => s + (h.sold.get(id) ?? 0), 0) / n;
-  const avgRevenue = monthRevenue.reduce((s, m) => s + m.zar, 0) / n;
+  // Months with no sales at all (e.g. before app sales started) would drag the average down.
+  const counted = history.filter((_, i) => monthRevenueAll[i].zar > 0);
+  const skipped = monthRevenueAll.filter((m) => m.zar === 0).map((m) => m.month);
+  const monthRevenue = monthRevenueAll;
+  const n = Math.max(1, counted.length);
+  const avgOf = (id: string) => counted.reduce((s, h) => s + (h.sold.get(id) ?? 0), 0) / n;
+  const avgRevenue = monthRevenueAll.reduce((s, m) => s + m.zar, 0) / n;
   const growthPct = avgRevenue > 0 ? Math.round(((goal - avgRevenue) / avgRevenue) * 100) : null;
 
   const mix = lines
@@ -344,12 +348,20 @@ export function analyseTargets(input: {
     }))
     .sort((a, b) => b.share - a.share);
 
-  // Package targets.
-  const f = avgRevenue > 0 ? goal / avgRevenue : 1;
+  // Package targets. Lines with no sales history keep their target, and what they bring in
+  // comes off the goal first, so the total lands on the goal.
   const recLines = new Map<string, number>();
+  let fixedZar = 0;
+  for (const l of lines) {
+    if (avgOf(l.product_id) === 0) {
+      recLines.set(l.product_id, l.target);
+      fixedZar += l.target * price(l.product_id);
+    }
+  }
+  const f = avgRevenue > 0 ? Math.max(0, goal - fixedZar) / avgRevenue : 1;
   for (const l of lines) {
     const a = avgOf(l.product_id);
-    recLines.set(l.product_id, a > 0 ? Math.round(a * f) : l.target);
+    if (a > 0) recLines.set(l.product_id, Math.round(a * f));
   }
   const total = () =>
     lines.reduce((s, l) => s + (recLines.get(l.product_id) ?? 0) * price(l.product_id), 0);
@@ -363,6 +375,16 @@ export function analyseTargets(input: {
 
   // Notes on the goal and the mix.
   const last = monthRevenue[monthRevenue.length - 1];
+  if (skipped.length) {
+    notes.push(
+      `${skipped.map((m) => monthLabel(m).split(" ")[0]).join(" and ")} had no sales recorded in the app, so ${skipped.length === 1 ? "it's" : "they're"} left out of the average.`,
+    );
+  }
+  if (growthPct != null && growthPct >= 100) {
+    notes.push(
+      `Check this first: the goal is ${(goal / avgRevenue).toFixed(1)} times what the app recorded in an average month. If the goal includes sales the app doesn't count (De Waterkant, events, the café), lower it to Longkloof app and desk sales only. If desk sales aren't being loaded as "Here, at the Longkloof desk", they won't show here either.`,
+    );
+  }
   if (growthPct != null) {
     notes.push(
       `Your last 3 months averaged ${rand(avgRevenue)} a month${last ? ` (${monthLabel(last.month).split(" ")[0]}: ${rand(last.zar)})` : ""}. ${rand(goal)} is ${growthPct >= 0 ? `${growthPct}% more` : `${Math.abs(growthPct)}% less`} than the average.`,

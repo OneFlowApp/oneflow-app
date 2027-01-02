@@ -287,3 +287,36 @@ describe("analyseTargets", () => {
     );
   });
 });
+
+describe("analyseTargets edge cases", () => {
+  it("leaves out months with no sales and takes new packages off the goal first", async () => {
+    const { analyseTargets } = await import("@/lib/salesTargets");
+    const line = (id: string, target: number) => ({
+      product_id: id,
+      target,
+      line_kind: "package" as const,
+      drop_in_room: null,
+      push_first: false,
+      sort: 1,
+    });
+    const prices = new Map([
+      ["a", 1000],
+      ["new", 2950],
+    ]);
+    const m = (month: string, a: number) => ({ month, sold: new Map([["a", a]]) });
+    const res = analyseTargets({
+      goal: 2950 * 10 + 1000 * 40,
+      lines: [line("a", 0), line("new", 10)],
+      prices,
+      names: new Map(),
+      history: [m("2026-10", 0), m("2026-11", 20), m("2026-12", 20)],
+      groups: [],
+      thisSizes: null,
+      lastSizes: null,
+    });
+    expect(res.avgRevenue).toBe(20000); // October left out
+    expect(res.recLines.get("new")).toBe(10);
+    expect(res.recLines.get("a")).toBe(40);
+    expect(res.recBringsIn).toBe(69500);
+  });
+});
