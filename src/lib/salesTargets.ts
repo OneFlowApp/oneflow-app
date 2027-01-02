@@ -188,15 +188,22 @@ export function weeklyTarget(monthTarget: number, daysInMonth: number): number {
 
 /** Who is in each contact group, in one line (shown under the group name). */
 export const GROUP_HELP: Record<string, string> = {
+  free_class_guests: "Came to their free first class recently and hasn't bought a package",
   drop_in_clients: "Bought a drop in in the last 60 days and has no package",
   never_came: "Signed up before this month and has never been to a class",
   stopped_coming: "Has been before, but not in the last 30 days, and has no package",
-  new_signups: "Created an app account this month",
+  new_signups: "Created an app account this month, not been to a class yet",
   members_friends: "Invited to a class by a member this month",
 };
 
 /** Who is in each group, step by step (Set targets → tap a group). */
 export const GROUP_STEPS: Record<string, string[]> = {
+  free_class_guests: [
+    "Came to their free first class in the 45 days before the 1st, or this month.",
+    "Had no package on the 1st.",
+    "Joins the day they come to their free class, so the list grows through the month.",
+    "The aim: contact them within a day or two of their first class, while it's fresh, and move them onto a package.",
+  ],
   drop_in_clients: [
     "Bought a single class (drop in), online or at the Longkloof desk, in the last 60 days.",
     "Had no package at the time.",
@@ -218,6 +225,7 @@ export const GROUP_STEPS: Record<string, string[]> = {
     "A sign-up is someone who creates an account in the One Flow app this month and finishes their profile (name, phone and birthday).",
     "Staff accounts don't count.",
     "Starts at 0 on the 1st and grows as people sign up.",
+    "Once they come to their free class, they move to First free class guests.",
   ],
   members_friends: [
     "A member invites a friend to a class in the app this month.",
@@ -229,6 +237,8 @@ export const GROUP_STEPS: Record<string, string[]> = {
 
 /** What to say when contacting someone in the group. */
 export const GROUP_SCRIPT: Record<string, string> = {
+  free_class_guests:
+    "Say: how was your first class? Most people start with a monthly package. Shall I set one up for you?",
   drop_in_clients:
     "Say: you've been coming in a lot. A package works out cheaper than drop ins. Shall I set one up for you?",
   never_came: "Say: we'd love to see you for your first class. Which day suits you this week?",
@@ -281,7 +291,7 @@ export const HOW_SALES_COUNT: string[] = [
 ];
 
 /** Groups filled by things that happen during the month, so size them from last month. */
-const EVENT_GROUPS = new Set(["new_signups", "members_friends"]);
+const EVENT_GROUPS = new Set(["free_class_guests", "new_signups", "members_friends"]);
 
 export type TargetAnalysis = {
   monthRevenue: { month: string; zar: number }[];
