@@ -33,6 +33,7 @@ import { CustomerProfileSheet } from "@/components/admin/CustomerProfileSheet";
 import { useAuth } from "@/contexts/auth";
 import { effectiveRole } from "@/lib/roleAccess";
 import { isRecordedYocoPayment } from "@/lib/yocoDisplay";
+import { DESK_SINGLE_CLASS_FILTERS, groupCreditSales } from "@/lib/salesCounting";
 import { yocoCheckoutId, yocoReferenceId } from "@/lib/yocoDisplay";
 import { cn } from "@/lib/utils";
 
@@ -224,9 +225,9 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
           .select("paid_amount_zar, paid_where, paid_at")
           .gte("paid_at", startUtcIso)
           .lte("paid_at", endUtcIso)
-          .gt("paid_amount_zar", 0)
-          .not("paid_where", "ilike", "Pass loaded%")
-          .not("paid_where", "ilike", "%waterkant%"),
+          .gt("paid_amount_zar", DESK_SINGLE_CLASS_FILTERS.minAmountExclusive)
+          .not("paid_where", "ilike", DESK_SINGLE_CLASS_FILTERS.notPaidWhereLike[0])
+          .not("paid_where", "ilike", DESK_SINGLE_CLASS_FILTERS.notPaidWhereLike[1]),
 
         // 5. Upgrades to both studios paid at the Longkloof desk, in window.
         supabase
@@ -250,44 +251,11 @@ export function RevenueSection({ bounds }: { bounds: PeriodBounds }) {
       //     they share one Yoco payment and are one sale, not two or three;
       //   * online: the amount Yoco took (after promos and Flow Points), else the list price;
       //   * paid at a desk: the amount recorded; comps and staff-assigned passes: not revenue.
-      const purchases: (UserCreditRow & { amount: number })[] = [];
-      {
-        const groups = new Map<string, UserCreditRow & { amount: number }>();
-        for (const row of (purchasesRes.data ?? []) as UserCreditRow[]) {
-          const yoco = row.yoco_payment_id ?? null;
-          const online = isRecordedYocoPayment(yoco);
-          // Longkloof money only: passes paid at De Waterkant are access here, not revenue.
-          const desk = yoco === "manual_studio";
-          if (!online && !desk) continue; // comp / assigned / paid at De Waterkant
-          const when = online ? row.purchased_at : row.created_at;
-          const whenMs = when ? Date.parse(when) : NaN;
-          if (!(whenMs >= Date.parse(startUtcIso) && whenMs <= Date.parse(endUtcIso))) continue;
-          const paid = Number(row.amount_paid_zar ?? 0) || 0;
-          const key = online
-            ? `yoco|${yoco}`
-            : [
-                row.profile_id,
-                row.product_id ?? row.product_name,
-                yoco,
-                String(row.created_at ?? "").slice(0, 16),
-              ].join("|");
-          const existing = groups.get(key);
-          if (existing) {
-            if (online) existing.amount = Math.max(existing.amount, paid);
-            else existing.amount += paid;
-            continue;
-          }
-          const list = Number(pickOne(row.products)?.price_zar ?? 0) || 0;
-          groups.set(key, { ...row, amount: online ? paid || list : paid });
-        }
-        for (const g of groups.values()) {
-          // Online with no recorded amount on any part: fall back to the list price.
-          if (isRecordedYocoPayment(g.yoco_payment_id) && g.amount <= 0) {
-            g.amount = Number(pickOne(g.products)?.price_zar ?? 0) || 0;
-          }
-          purchases.push(g);
-        }
-      }
+      const purchases = groupCreditSales(
+        (purchasesRes.data ?? []) as UserCreditRow[],
+        startUtcIso,
+        endUtcIso,
+      );
       const offlineRows = (offlineRes.data ?? []) as OfflineRow[];
       const liabilityRows = (liabilityRes.data ?? []) as LiabilityRow[];
 

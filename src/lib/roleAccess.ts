@@ -25,6 +25,8 @@ export type AdminArea =
   | "guides"
   | "payouts"
   | "transactions"
+  | "sales"
+  | "targets"
   | "reports"
   | "waivers"
   | "badges"
@@ -49,6 +51,8 @@ const ALL_AREAS: readonly AdminArea[] = [
   "guides",
   "payouts",
   "transactions",
+  "sales",
+  "targets",
   "reports",
   "waivers",
   "badges",
@@ -71,8 +75,9 @@ const except = (...excluded: AdminArea[]) => ALL_AREAS.filter((a) => !excluded.i
 /** Pages each role can open (shown in the admin menu). */
 const PAGES: Record<StaffRole, readonly AdminArea[]> = {
   director: ALL_AREAS,
-  management: except("payouts", "transactions"),
-  marketing: except("schedule", "payouts", "transactions", "reviews", "empty-classes"),
+  // Set targets: directors only. Sales target: directors and management.
+  management: except("payouts", "transactions", "targets"),
+  marketing: except("schedule", "payouts", "transactions", "reviews", "empty-classes", "sales", "targets"),
   front_desk: ["check-in", "bookings"],
   guide: ["check-in", "bookings", "payouts"],
   boh: ["bookings"],
@@ -83,7 +88,7 @@ const PAGES: Record<StaffRole, readonly AdminArea[]> = {
 /** Areas each role can change. Every other page they open is view only. */
 const EDIT: Record<StaffRole, readonly AdminArea[]> = {
   director: ALL_AREAS,
-  management: except("payouts", "transactions"),
+  management: except("payouts", "transactions", "targets"),
   marketing: ["email", "client-comms", "promotions"],
   front_desk: ["check-in", "bookings"],
   guide: ["check-in", "payouts"],
